@@ -5,7 +5,8 @@
 
 // ---------------------------------------------------------------- pure functions
 
-const PALETTE = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#D55E00", "#56B4E9"];
+// The colours themselves are in widget.css, with one shade for each theme.
+const PALETTE = [1, 2, 3, 4, 5, 6].map((n) => `var(--cb-c${n})`);
 const GRAY = "#8a8a8a";
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 const DAYS = "Sun Mon Tue Wed Thu Fri Sat".split(" ");
@@ -479,7 +480,12 @@ function buildView(spec, data, state, [from, to]) {
 
 // ---------------------------------------------------------------- drawing
 
-function timeTicks(first, last, xAt, dayWidth) {
+function timeTicks(first, last, xAt, dayWidth, grain) {
+  // A single period is named whatever its weekday, to the right of its point at the left edge.
+  if (first === last) {
+    const text = formatDate(first, grain === "month" ? "month" : "day");
+    return [{ x: xAt(first), text, anchor: "start" }];
+  }
   const ticks = [];
   // Short spans tick on Mondays.
   if (last - first <= 70 * DAY_MS) {
@@ -504,7 +510,7 @@ function timeTicks(first, last, xAt, dayWidth) {
   return ticks;
 }
 
-function drawPanel(panel, { times, width, height, left, showX, noName, toggleFocus }) {
+function drawPanel(panel, { times, grain, width, height, left, showX, noName, toggleFocus }) {
   const { measure, lines, domain, ticks, log } = panel;
   // A log chart needs room above its top tick for the word "log".
   const top = log ? 22 : 8;
@@ -544,8 +550,8 @@ function drawPanel(panel, { times, width, height, left, showX, noName, toggleFoc
     svg.append(s("text", { class: "cb-axis", x: left - 6 - text.length * 7, y: y(v) - 11 }, "log"));
   }
   if (showX) {
-    for (const tick of timeTicks(first, times.at(-1), xAt, (plotWidth * DAY_MS) / span)) {
-      svg.append(s("text", { class: "cb-axis", x: tick.x, y: bottom + 16, "text-anchor": "middle" }, tick.text));
+    for (const { x, text, anchor = "middle" } of timeTicks(first, times.at(-1), xAt, (plotWidth * DAY_MS) / span, grain)) {
+      svg.append(s("text", { class: "cb-axis", x, y: bottom + 16, "text-anchor": anchor }, text));
     }
   }
 
@@ -875,18 +881,6 @@ function render({ model, el }) {
     tip,
   );
   el.append(root);
-
-  // Menu and tooltip need a solid background matching the page: the nearest ancestor that has one.
-  let background = "#fff";
-  for (let node = el; node; node = node.parentNode ?? node.host) {
-    if (node.nodeType !== Node.ELEMENT_NODE) continue;
-    const color = getComputedStyle(node).backgroundColor;
-    if (color && color !== "transparent" && color !== "rgba(0, 0, 0, 0)") {
-      background = color;
-      break;
-    }
-  }
-  root.style.setProperty("--cb-bg", background);
 
   // ------------------------------------------------------------ popover menu
 
@@ -1305,6 +1299,7 @@ function render({ model, el }) {
     const cards = panels.flatMap((panel, n) => {
       const plot = drawPanel(panel, {
         times,
+        grain,
         width,
         height,
         left,

@@ -1,4 +1,13 @@
 .cb {
+  /* Series colours; the dark ones are lighter shades of the same hues. */
+  --cb-c1: light-dark(#0072B2, #3D97E0);
+  --cb-c2: light-dark(#E69F00, #F5B731);
+  --cb-c3: light-dark(#009E73, #2BC596);
+  --cb-c4: light-dark(#CC79A7, #E59AC6);
+  --cb-c5: light-dark(#D55E00, #F4762D);
+  --cb-c6: light-dark(#56B4E9, #9DDCFA);
+  /* The page's own background, for the menu, the tooltip and the halo of smoothed lines. */
+  --cb-bg: var(--jp-layout-color0, var(--background, Canvas));
   --cb-muted: color-mix(in srgb, currentColor 62%, transparent);
   --cb-grid: color-mix(in srgb, currentColor 12%, transparent);
   --cb-context: color-mix(in srgb, currentColor 22%, transparent);
