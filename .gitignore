@@ -1,3 +1,10 @@
 .kata.local.toml
 # roborev snapshots
 /.roborev/
+# local environment and build output
+.venv/
+dist/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.ty/
