@@ -241,12 +241,12 @@ def test_grains_and_periods_follow_the_dates(make, days, expected):
             id="a week missing from a weekly table",
         ),
         pytest.param(
-            [date(2026, month, 1) for month in (1, 2, 5, 6)],
+            [date(2025, 11, 1), date(2025, 12, 1), date(2026, 2, 1)],
             "month",
-            [f"2026-{month:02}-01" for month in range(1, 7)],
-            ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30", "2026-05-31", "2026-06-30"],
-            [1, 1, None, None, 1, 1],
-            id="months missing",
+            ["2025-11-01", "2025-12-01", "2026-01-01", "2026-02-01"],
+            ["2025-11-30", "2025-12-31", "2026-01-31", "2026-02-28"],
+            [1, 1, None, 1],
+            id="a month missing across a year end",
         ),
         pytest.param(
             [date(2026, month, 1) for month in (1, 4, 7, 10)],

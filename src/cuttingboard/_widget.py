@@ -65,9 +65,10 @@ def _check_slots(settings: dict, breakouts: list[str]) -> list[str]:
     held = [settings[slot] for slot in _SLOTS if settings[slot]]
     placed = [name for name in held if name != "measures"]
     if len(set(held)) < len(held) or len(placed) > 2:
+        got = ", ".join(f"{slot}={settings[slot]!r}" for slot in _SLOTS)
         raise ValueError(
             "lines, rows and columns hold at most two breakouts and 'measures', "
-            f"each in one slot; got {[settings[slot] for slot in _SLOTS]!r}"
+            f"each in one slot; got {got}"
         )
     if len(settings["measures"]) > 1 and "measures" not in held:
         raise ValueError("several measures need rows or columns to be 'measures'")

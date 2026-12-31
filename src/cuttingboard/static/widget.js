@@ -710,7 +710,8 @@ function render({ model, el }) {
     );
   const group = (...fields) => h("div", { class: "cb-group" }, ...fields);
 
-  const grains = Object.keys(spec.grains);
+  // In a fixed order: a static export sorts the keys of `_spec.grains`.
+  const grains = Object.keys(GRAIN_WORDS).filter((grain) => grain in spec.grains);
   const grainButtons = grains.map((grain) => {
     const onclick = () => {
       if (grain !== model.get("grain")) set({ grain, smooth_window: spec.grains[grain][0] });
