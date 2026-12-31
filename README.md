@@ -104,6 +104,15 @@ ratios
 
 A formula may use `+ - * /`, a leading minus, brackets, numbers and column names. Anything else is refused. It is read as text and never run as code. A column whose name is not a Python identifier, such as `Revenue ($)`, can be a metric but cannot appear in a formula.
 
+Smoothing a ratio smooths its parts, then divides them.
+
+A formula's chart can also have a dotted line named Total. It works the formula out over all the values of a breakout together. It is drawn:
+
+- when `lines` holds a breakout: the total of the lines in that chart;
+- when the only breakout is on `rows` or `columns` and `shared_y` is on: the total of the whole table, in each of the formula's charts.
+
+A plain column has no Total line.
+
 `format` is `"number"` (the default), `"percent"` or `"currency"`. Currency is shown in dollars.
 
 ## Settings
@@ -137,7 +146,7 @@ How they fit together:
 - `lines`, `rows` and `columns` hold at most two breakouts, each in one place.
 - Several measures need `rows` or `columns` to be `"measures"`. If you set neither, the call uses `rows`, or `columns` when `rows` is taken. If both hold breakouts, it is an error.
 - `focus` picks from the breakout on `lines`, or from the only breakout placed. A value that is not in the table is an error.
-- A share needs a measure that is a plain column, not a formula. It is not offered when `rows` and `columns` both hold breakouts.
+- A share needs a breakout and a measure that is a plain column, not a formula. It is not offered when `rows` and `columns` both hold breakouts. Where it is not offered, `share` is ignored.
 
 A bad setting raises `ValueError` in the call, with the allowed values in the message. Assigning one later raises `traitlets.TraitError` and keeps the old value.
 
@@ -173,6 +182,8 @@ The table's own dates decide which grains you can pick:
 - **Monthly table** (at least two dates, at most one in any calendar month): `month` only.
 - **Weekly table** (not monthly, and all dates a whole number of weeks apart): its own dates only.
 
+So in a daily table the newest week or month is missing until it is complete.
+
 A week or month is drawn if any of its days is in `date_range`.
 
 ## Limits
@@ -183,5 +194,5 @@ A week or month is drawn if any of its days is in `date_range`.
 - **Currency is dollars.**
 - **Weeks start on Monday**, unless the table is weekly.
 - **Six colours.** Values are ordered by the first metric's first column, largest first. From the seventh on, lines are gray.
-- **A static HTML export cannot make new cuts.** Smoothing, focus, grain, scale and date range still work. A new breakout or measure leaves the charts dimmed.
+- **A static HTML export cannot make new cuts.** Smoothing, focus, grain, scale and date range still work. A new breakout or measure leaves the charts dimmed. Other cells do not update either.
 - **Large pairs are slow.** With two breakouts of about 30 values each over three years, each pick takes 5 to 6 seconds.
