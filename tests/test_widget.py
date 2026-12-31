@@ -1,0 +1,204 @@
+import json
+import warnings
+from datetime import date, timedelta
+from pathlib import Path
+
+import polars as pl
+import pytest
+import traitlets
+
+from cuttingboard import CuttingBoard, Metric
+from cuttingboard._widget import check_settings
+
+SLOT_CASES = json.loads((Path(__file__).parent / "slot_cases.json").read_text())
+
+_ROWS = [
+    (date(2026, 6, 1) + timedelta(i), platform, market, channel)
+    for i in range(14)
+    for platform in ("ios", "web")
+    for market in ("US", "UK")
+    for channel in ("ad", "seo")
+]
+TABLE = pl.DataFrame(
+    _ROWS, schema=["date", "platform", "market", "channel"], orient="row"
+).with_columns(orders=pl.lit(1), sessions=pl.lit(10), a=pl.lit(1), b=pl.lit(2))
+
+SETTINGS = (
+    "measures lines rows columns grain smooth smooth_method smooth_window share shared_y "
+    "log_scale include_zero focus date_range title subtitle show_settings"
+).split()
+
+
+def _board(metrics=("orders", "sessions"), **settings):
+    return CuttingBoard(TABLE, metrics=metrics, **settings)
+
+
+def _read(board):
+    return {name: getattr(board, name) for name in SETTINGS}
+
+
+def test_a_metric_name_stands_for_a_plain_metric():
+    assert _board(["orders"])._spec == _board([Metric("orders")])._spec
+    assert _board("orders")._spec == _board([Metric("orders")])._spec
+
+
+def test_the_spec_lists_metrics_then_the_other_formula_columns():
+    board = _board(
+        [Metric("rate", formula="orders / sessions", format="percent"), "orders"],
+        labels={"sessions": "Visits", "platform": "OS"},
+    )
+    assert board._spec["measures"] == [
+        {
+            "name": "rate",
+            "label": "Rate",
+            "formula": "orders / sessions",
+            "tree": ["/", "orders", "sessions"],
+            "components": ["orders", "sessions"],
+            "format": "percent",
+            "is_metric": True,
+        },
+        {
+            "name": "orders",
+            "label": "Orders",
+            "formula": "orders",
+            "tree": "orders",
+            "components": ["orders"],
+            "format": "number",
+            "is_metric": True,
+        },
+        {
+            "name": "sessions",
+            "label": "Visits",
+            "formula": "sessions",
+            "tree": "sessions",
+            "components": ["sessions"],
+            "format": "number",
+            "is_metric": False,
+        },
+    ]
+    assert [(b["name"], b["label"]) for b in board._spec["breakouts"]] == [
+        ("platform", "OS"),
+        ("market", "Market"),
+        ("channel", "Channel"),
+    ]
+    assert board._spec["grains"] == {"day": [7, 28], "week": [4, 13]}
+
+
+@pytest.mark.parametrize("case", SLOT_CASES)
+def test_slot_layouts_shared_with_the_browser(case):
+    board = _board("orders")
+    measures = ["orders", "sessions"][: case["measures"]]
+    spec = _board()._spec
+    settings = _read(board) | {"measures": measures}
+    check_settings(settings | case["repaired"], spec)
+    if case["valid"]:
+        check_settings(settings | case["slots"], spec)
+    else:
+        with pytest.raises(ValueError):
+            check_settings(settings | case["slots"], spec)
+
+
+@pytest.mark.parametrize(
+    "scale", [{"log_scale": True}, {"include_zero": True}], ids=["log", "zero"]
+)
+def test_every_setting_reads_back_as_passed(scale):
+    passed = {
+        "measures": ["sessions", "orders"],
+        "lines": "platform",
+        "rows": "market",
+        "columns": "measures",
+        "grain": "week",
+        "smooth": True,
+        "smooth_method": "ewm",
+        "smooth_window": 5,
+        "share": True,
+        "shared_y": False,
+        "focus": ["ios"],
+        "date_range": ["2026-06-02", "2026-06-09"],
+        "title": "Title",
+        "subtitle": "Subtitle",
+        "show_settings": False,
+    } | scale
+    read = _read(_board(**passed))
+    assert read == {"log_scale": False, "include_zero": False} | passed
+    assert _read(_board(**read)) == read
+
+
+@pytest.mark.parametrize(
+    ("slots", "placed"),
+    [
+        ({}, ("measures", "")),
+        ({"rows": "market"}, ("market", "measures")),
+        ({"rows": "market", "columns": "platform"}, None),
+    ],
+)
+def test_several_measures_are_given_a_free_slot(slots, placed):
+    if placed is None:
+        with pytest.raises(ValueError, match="measures"):
+            _board(["a", "b"], measures=["a", "b"], **slots)
+    else:
+        board = _board(["a", "b"], measures=["a", "b"], **slots)
+        assert (board.rows, board.columns) == placed
+
+
+@pytest.mark.parametrize(
+    ("settings", "allowed"),
+    [
+        ({"measures": "refunds"}, "'orders'"),
+        ({"measures": ["orders", "orders"]}, "'sessions'"),
+        ({"rows": "nope"}, "'platform'"),
+        ({"focus": ["ios"]}, "lines"),
+        ({"lines": "platform", "focus": ["US"]}, "'ios'"),
+        ({"grain": "hour"}, "'week'"),
+        ({"smooth_method": "mean"}, "'rolling'"),
+        ({"smooth_window": 1}, "2 or more"),
+        ({"date_range": ["2026-06-09", "2026-06-02"]}, "2026-06-14"),
+        ({"log_scale": True, "include_zero": True}, "include_zero=False"),
+        ({"labels": {"refunds": "Refunds"}}, "refunds"),
+        ({"metrics": ["orders", Metric("orders", formula="a + b")]}, "orders"),
+        ({"metrics": []}, "at least one"),
+    ],
+)
+def test_bad_arguments_are_refused_saying_what_is_allowed(settings, allowed):
+    with pytest.raises(ValueError, match=allowed):
+        CuttingBoard(TABLE, **{"metrics": ["orders", "sessions"]} | settings)
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "drawn"),
+    [
+        ("grain", "month", "day"),
+        ("date_range", ["2026-01-01", "2026-01-31"], []),
+    ],
+)
+def test_settings_the_table_no_longer_fits_fall_back(setting, value, drawn):
+    with pytest.warns(UserWarning, match=setting):
+        board = _board(**{setting: value})
+    assert getattr(board, setting) == drawn
+
+
+def test_a_date_range_that_overlaps_in_part_is_kept():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        board = _board(date_range=[date(2026, 5, 1), "2026-06-03"])
+    assert board.date_range == ["2026-05-01", "2026-06-03"]
+
+
+def test_new_slots_and_measures_bring_new_sums():
+    board = _board()
+    board.rows = "market"
+    assert board._data["by"] == ["market"]
+    board.columns = "measures"
+    board.measures = ["orders", "sessions"]
+    assert board._data["columns"] == ["orders", "sessions"]
+    before = board._data
+    with pytest.raises(traitlets.TraitError):
+        board.rows = "nope"
+    assert (board.rows, board._data) == ("market", before)
+
+
+def test_slots_swapped_in_one_message_are_accepted():
+    board = _board(lines="platform", rows="market")
+    board.set_state({"lines": "market", "rows": "platform"})
+    assert (board.lines, board.rows) == ("market", "platform")
+    assert board._data["by"] == ["platform", "market"]
