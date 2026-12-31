@@ -87,12 +87,14 @@ breakouts. For each view it sums that to the breakouts placed in the slots.
 - **Dates missing from the whole table** are gaps too. The dates drawn run from the first to the last
   at the table's own step, which is the greatest common divisor of the gaps between its dates: days
   for a daily table, weeks for a weekly one, months for a monthly one (so a quarterly table steps by
-  three months and has no gaps). A daily table skips weekdays it never uses.
+  three months and has no gaps). In a daily table a day counts as missing only on a usual weekday, one
+  with rows in at least half of the table's weeks, so weekends, one odd date or a table of 1sts and
+  15ths do not break a line into dots. A gap also blanks the rolling averages that cover it.
 - **Null dimension values** become a value named `(missing)`, so that lines still add up to the
   total.
 - **Week and month** are sums of days; weeks start on Monday. A period at either end is left out if
   the table stops short of it: some day of the period lies outside the table's dates and falls on a
-  weekday the table does use. So a Monday-to-Friday table keeps a week that ends on Friday. Days
+  usual weekday (or, if there is none, on any weekday the table uses). So a Monday-to-Friday table keeps a week that ends on Friday. Days
   missing inside the table do not remove a period.
 - **Weekly and monthly tables** work as they are, with nothing trimmed. With two or more dates and at
   most one in any calendar month, the table is monthly, whether dated at the start or end of the
@@ -131,7 +133,7 @@ _spec  {measures: [{name, label, formula, tree, components, format, is_metric}],
 
 _data  {by: ["platform", "market"],            # placed breakouts, in _spec order
         columns: ["orders", "sessions"],       # columns the ticked measures use
-        grains: {day: {dates: ["2026-06-01", …],   # first day of each period
+        grains: {day: {dates: ["2026-06-01", …],   # first day of each period, or a weekly table's own date
                        ends: ["2026-06-01", …],    # last day of each period
                        series: [{key: [null, null], values: {sessions: [4120, …]}},
                                 {key: ["ios", null], values: …},
