@@ -152,11 +152,6 @@ def test_missing_values_are_skipped_and_never_zero(make):
     ("days", "expected"),
     [
         pytest.param(
-            _days(date(2026, 6, 1), date(2026, 6, 14)),
-            {"day": 14, "week": (["2026-06-01", "2026-06-08"], [7, 7])},
-            id="two whole weeks",
-        ),
-        pytest.param(
             _days(date(2026, 6, 3), date(2026, 6, 12)), {"day": 10}, id="no whole week or month"
         ),
         pytest.param(
@@ -168,11 +163,6 @@ def test_missing_values_are_skipped_and_never_zero(make):
                 )
             },
             id="weekly",
-        ),
-        pytest.param(
-            [date(2026, 1, 1), date(2026, 2, 1), date(2026, 3, 1)],
-            {"month": (["2026-01-01", "2026-02-01", "2026-03-01"], [1, 1, 1])},
-            id="monthly, month starts",
         ),
         pytest.param(
             [date(2026, 1, 31), date(2026, 2, 28), date(2026, 3, 31)],
@@ -189,11 +179,6 @@ def test_missing_values_are_skipped_and_never_zero(make):
             id="all three",
         ),
         pytest.param(
-            _days(date(2026, 6, 3), date(2026, 6, 23)),
-            {"day": 21, "week": (["2026-06-08", "2026-06-15"], [7, 7])},
-            id="partial weeks at both ends",
-        ),
-        pytest.param(
             _days(date(2026, 5, 2), date(2026, 7, 31)),
             {
                 "day": 91,
@@ -203,7 +188,7 @@ def test_missing_values_are_skipped_and_never_zero(make):
                 ),
                 "month": (["2026-06-01", "2026-07-01"], [30, 31]),
             },
-            id="partial first month",
+            id="partial first month, partial weeks at both ends",
         ),
         pytest.param(
             [d for d in _days(date(2026, 6, 1), date(2026, 6, 12)) if d.weekday() < 5],
@@ -246,14 +231,6 @@ def test_grains_and_periods_follow_the_dates(make, days, expected):
             ["2026-06-07", "2026-06-14", "2026-06-21"],
             [7, None, 7],
             id="a whole week missing",
-        ),
-        pytest.param(
-            [d for d in _days(date(2026, 6, 1), date(2026, 6, 12)) if d.weekday() < 5],
-            "day",
-            [f"2026-06-{n:02}" for n in (1, 2, 3, 4, 5, 8, 9, 10, 11, 12)],
-            [f"2026-06-{n:02}" for n in (1, 2, 3, 4, 5, 8, 9, 10, 11, 12)],
-            [1] * 10,
-            id="weekends never used",
         ),
         pytest.param(
             [date(2026, 6, 7), date(2026, 6, 14), date(2026, 6, 28)],

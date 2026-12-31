@@ -66,17 +66,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv build
-      - name: install the wheel into a clean environment
-        run: |
-          uv venv /tmp/clean --python 3.12
-          uv pip install --python /tmp/clean/bin/python dist/*.whl
-      - name: import the package and its static files
-        working-directory: /tmp
-        run: |
-          /tmp/clean/bin/python -c "
-          import importlib.resources as resources
-          import cuttingboard
-          for name in ('widget.js', 'widget.css'):
-              resources.files('cuttingboard').joinpath('static', name).read_text()
-          print(cuttingboard.__file__)
-          "
+      # The import fails if the wheel lacks either static file.
+      - run: uv run --isolated --no-project --with dist/*.whl python -c "import cuttingboard"

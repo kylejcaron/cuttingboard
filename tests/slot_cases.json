@@ -1,143 +1,76 @@
 [
   {
     "measures": 1,
-    "slots": {
-      "lines": "",
-      "rows": "",
-      "columns": ""
-    },
-    "valid": true,
-    "repaired": {
-      "lines": "",
-      "rows": "",
-      "columns": ""
-    }
+    "slots": {},
+    "valid": true
   },
   {
     "measures": 1,
     "slots": {
-      "lines": "platform",
-      "rows": "",
-      "columns": ""
+      "lines": "platform"
     },
-    "valid": true,
-    "repaired": {
-      "lines": "platform",
-      "rows": "",
-      "columns": ""
-    }
+    "valid": true
   },
   {
     "measures": 1,
     "slots": {
-      "lines": "",
-      "rows": "platform",
-      "columns": ""
+      "rows": "platform"
     },
-    "valid": true,
-    "repaired": {
-      "lines": "",
-      "rows": "platform",
-      "columns": ""
-    }
+    "valid": true
   },
   {
     "measures": 1,
     "slots": {
-      "lines": "",
-      "rows": "",
       "columns": "platform"
     },
-    "valid": true,
-    "repaired": {
-      "lines": "",
-      "rows": "",
-      "columns": "platform"
-    }
+    "valid": true
   },
   {
     "measures": 1,
     "slots": {
       "lines": "platform",
-      "rows": "market",
-      "columns": ""
+      "rows": "market"
     },
-    "valid": true,
-    "repaired": {
-      "lines": "platform",
-      "rows": "market",
-      "columns": ""
-    }
+    "valid": true
   },
   {
     "measures": 1,
     "slots": {
-      "lines": "",
       "rows": "market",
       "columns": "channel"
     },
-    "valid": true,
-    "repaired": {
-      "lines": "",
-      "rows": "market",
-      "columns": "channel"
-    }
+    "valid": true
   },
   {
     "measures": 1,
     "slots": {
       "lines": "platform",
-      "rows": "",
       "columns": "channel"
     },
-    "valid": true,
-    "repaired": {
-      "lines": "platform",
-      "rows": "",
-      "columns": "channel"
-    }
+    "valid": true
   },
   {
     "measures": 2,
     "slots": {
-      "lines": "",
-      "rows": "measures",
-      "columns": ""
+      "rows": "measures"
     },
-    "valid": true,
-    "repaired": {
-      "lines": "",
-      "rows": "measures",
-      "columns": ""
-    }
+    "valid": true
   },
   {
     "measures": 2,
     "slots": {
       "lines": "platform",
-      "rows": "measures",
-      "columns": ""
+      "rows": "measures"
     },
-    "valid": true,
-    "repaired": {
-      "lines": "platform",
-      "rows": "measures",
-      "columns": ""
-    }
+    "valid": true
   },
   {
     "measures": 2,
     "slots": {
-      "lines": "",
       "rows": "platform",
       "columns": "measures"
     },
-    "valid": true,
-    "repaired": {
-      "lines": "",
-      "rows": "platform",
-      "columns": "measures"
-    }
+    "valid": true
   },
   {
     "measures": 2,
@@ -146,123 +79,81 @@
       "rows": "platform",
       "columns": "measures"
     },
-    "valid": true,
-    "repaired": {
-      "lines": "market",
-      "rows": "platform",
-      "columns": "measures"
-    }
+    "valid": true
   },
   {
     "measures": 2,
     "slots": {
-      "lines": "",
       "rows": "measures",
       "columns": "platform"
     },
-    "valid": true,
-    "repaired": {
-      "lines": "",
-      "rows": "measures",
-      "columns": "platform"
-    }
+    "valid": true
   },
   {
     "measures": 1,
     "slots": {
-      "lines": "",
-      "rows": "measures",
-      "columns": ""
+      "rows": "measures"
     },
     "valid": true,
-    "repaired": {
-      "lines": "",
-      "rows": "",
-      "columns": ""
-    }
+    "repaired": {}
   },
   {
     "measures": 1,
     "slots": {
-      "lines": "",
-      "rows": "",
       "columns": "measures"
     },
     "valid": true,
-    "repaired": {
-      "lines": "",
-      "rows": "",
-      "columns": ""
-    }
+    "repaired": {}
   },
   {
     "measures": 2,
     "slots": {
-      "lines": "measures",
-      "rows": "",
-      "columns": ""
+      "lines": "measures"
     },
     "valid": false,
     "repaired": {
-      "lines": "",
-      "rows": "measures",
-      "columns": ""
+      "rows": "measures"
     }
   },
   {
     "measures": 1,
     "slots": {
-      "lines": "measures",
-      "rows": "",
-      "columns": ""
+      "lines": "measures"
     },
     "valid": false,
-    "repaired": {
-      "lines": "",
-      "rows": "",
-      "columns": ""
-    }
+    "repaired": {}
   },
   {
     "measures": 2,
     "slots": {
-      "lines": "",
       "rows": "measures",
       "columns": "measures"
     },
     "valid": false,
     "repaired": {
-      "lines": "",
-      "rows": "measures",
-      "columns": ""
+      "rows": "measures"
     }
   },
   {
     "measures": 1,
     "slots": {
       "lines": "platform",
-      "rows": "platform",
-      "columns": ""
+      "rows": "platform"
     },
     "valid": false,
     "repaired": {
-      "lines": "platform",
-      "rows": "",
-      "columns": ""
+      "lines": "platform"
     }
   },
   {
     "measures": 1,
     "slots": {
       "lines": "platform",
-      "rows": "",
       "columns": "platform"
     },
     "valid": false,
     "repaired": {
-      "lines": "platform",
-      "rows": "",
-      "columns": ""
+      "lines": "platform"
     }
   },
   {
@@ -275,30 +166,22 @@
     "valid": false,
     "repaired": {
       "lines": "platform",
-      "rows": "market",
-      "columns": ""
+      "rows": "market"
     }
   },
   {
     "measures": 2,
-    "slots": {
-      "lines": "",
-      "rows": "",
-      "columns": ""
-    },
+    "slots": {},
     "valid": false,
     "repaired": {
-      "lines": "",
-      "rows": "measures",
-      "columns": ""
+      "rows": "measures"
     }
   },
   {
     "measures": 2,
     "slots": {
       "lines": "platform",
-      "rows": "market",
-      "columns": ""
+      "rows": "market"
     },
     "valid": false,
     "repaired": {

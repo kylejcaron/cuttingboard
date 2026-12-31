@@ -57,7 +57,6 @@ only-include = [
 ]
 
 [tool.ruff]
-extend-include = ["*.ipynb"]
 line-length = 99
 target-version = "py312"
 src = ["src", "tests"]
@@ -77,8 +76,6 @@ max-complexity = 24
 max-branches = 24
 max-statements = 100
 max-returns = 12
-# Wide keyword-only APIs (plot primitives, table builders) are deliberate;
-# only flag genuine monsters.
 max-args = 24
 
 [tool.ruff.lint.pydocstyle]

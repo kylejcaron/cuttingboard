@@ -13,11 +13,10 @@ typecheck:
 test:
 	uv run pytest -m "not slow"
 
-# Runs the front-end tests once any exist; until then there is nothing to run.
 test-js:
-	@if ls tests/*.test.mjs >/dev/null 2>&1; then node --test 'tests/*.test.mjs'; else echo "no front-end tests yet"; fi
+	node --test 'tests/*.test.mjs'
 
 test-browser:
-	@uv run pytest -m slow; status=$$?; if [ $$status -eq 5 ]; then echo "no browser tests yet"; else exit $$status; fi
+	uv run pytest -m slow
 
 test-all: test test-js test-browser

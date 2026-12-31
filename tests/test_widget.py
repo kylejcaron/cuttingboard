@@ -90,7 +90,8 @@ def test_slot_layouts_shared_with_the_browser(case):
     measures = ["orders", "sessions"][: case["measures"]]
     spec = _board()._spec
     settings = _read(board) | {"measures": measures}
-    check_settings(settings | case["repaired"], spec)
+    # A case with no "repaired" is one the browser leaves as it is.
+    check_settings(settings | case.get("repaired", case["slots"]), spec)
     if case["valid"]:
         check_settings(settings | case["slots"], spec)
     else:

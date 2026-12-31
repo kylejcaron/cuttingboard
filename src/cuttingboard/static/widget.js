@@ -51,24 +51,15 @@ const OPERATORS = {
 function evaluate(tree, columns) {
   if (typeof tree === "string") return columns[tree];
   // The value of a node at date `i`; a missing part or a division by zero is a gap.
-  const compile = (node) => {
-    if (typeof node === "number") return () => node;
-    if (typeof node === "string") {
-      const values = columns[node];
-      return (i) => values[i];
-    }
+  const at = (node, i) => {
+    if (typeof node === "number") return node;
+    if (typeof node === "string") return columns[node][i];
     const [operator, left, right] = node;
-    const combine = OPERATORS[operator];
-    const a = compile(left);
-    const b = compile(right);
-    return (i) => {
-      const x = a(i);
-      const y = b(i);
-      return x == null || y == null ? null : finite(combine(x, y));
-    };
+    const x = at(left, i);
+    const y = at(right, i);
+    return x == null || y == null ? null : finite(OPERATORS[operator](x, y));
   };
-  const at = compile(tree);
-  return Array.from(Object.values(columns)[0], (_, i) => at(i));
+  return Array.from(Object.values(columns)[0], (_, i) => at(tree, i));
 }
 
 // 3-5 ticks inside [lo, hi] with steps of 1, 2 or 5 times a power of ten.
@@ -143,6 +134,24 @@ function yScale([lo, hi], [top, bottom], log) {
   const f = log ? Math.log10 : (v) => v;
   return (v) =>
     v == null || (log && v <= 0) ? null : bottom - ((f(v) - f(lo)) / (f(hi) - f(lo))) * (bottom - top);
+}
+
+// SVG path data for a series, broken at gaps; `x` maps an index and `y` a value to a pixel.
+// `start` is added after the first point of each stretch.
+function pathData(values, x, y, start = "") {
+  let d = "";
+  let pen = "M";
+  values.forEach((v, i) => {
+    const py = y(v);
+    if (py == null) {
+      pen = "M";
+      return;
+    }
+    d += `${pen}${x(i).toFixed(1)},${py.toFixed(1)}`;
+    if (pen === "M") d += start;
+    pen = "L";
+  });
+  return d;
 }
 
 // 1, 2, 5 × 10ⁿ inside a positive domain; only powers of ten if that is more than 6.
@@ -315,23 +324,14 @@ function buildView(spec, data, state, [from, to]) {
     const key = JSON.stringify([measure.name, ...fixed.map((f) => [f.breakout.name, f.value])]);
     if (!cache.has(key)) {
       const raw = rawFor(fixed);
-      // Smoothing applies to the parts, so a smoothed ratio is the ratio of smoothed parts.
-      const smoothedParts = () =>
-        Object.fromEntries(
-          measure.components.map((column) => [
-            column,
-            smooth(raw[column], state.smooth_method, state.smooth_window),
-          ]),
-        );
-      cache.set(
-        key,
-        raw
-          ? {
-              values: evaluate(measure.tree, raw),
-              smoothed: state.smooth ? evaluate(measure.tree, smoothedParts()) : null,
-            }
-          : null,
-      );
+      const own = raw && { values: evaluate(measure.tree, raw) };
+      if (own && state.smooth) {
+        // Smoothing applies to the parts, so a smoothed ratio is the ratio of smoothed parts.
+        const parts = {};
+        for (const c of measure.components) parts[c] = smooth(raw[c], state.smooth_method, state.smooth_window);
+        own.smoothed = evaluate(measure.tree, parts);
+      }
+      cache.set(key, own);
     }
     return cache.get(key);
   };
@@ -427,16 +427,13 @@ function buildView(spec, data, state, [from, to]) {
   const extent = (group) => {
     let lo = Infinity;
     let hi = -Infinity;
-    for (const panel of group) {
-      for (const line of panel.lines) {
-        for (const values of [line.values, line.colored && line.smoothed]) {
-          if (!values) continue;
-          for (const v of values) {
-            if (v == null || (log && v <= 0)) continue;
-            if (v < lo) lo = v;
-            if (v > hi) hi = v;
-          }
-        }
+    const lines = group.flatMap((panel) => panel.lines);
+    const smoothed = lines.filter((line) => line.colored && line.smoothed).map((line) => line.smoothed);
+    for (const values of [...lines.map((line) => line.values), ...smoothed]) {
+      for (const v of values) {
+        if (v == null || (log && v <= 0)) continue;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
       }
     }
     if (lo > hi) return log ? [1, 10] : [0, 1];
@@ -451,21 +448,19 @@ function buildView(spec, data, state, [from, to]) {
     const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.08 || 1;
     return [lo - pad, hi + pad];
   };
-  // Gives the panels of one measure the same y axis.
-  const setAxis = (measure, group) => {
+  const groups = state.shared_y
+    ? measures.map((measure) => panels.filter((panel) => panel.measure === measure))
+    : panels.map((panel) => [panel]);
+  for (const group of groups) {
     const domain = extent(group);
     let ticks = log ? logTicks(...domain) : [];
     // Each log tick takes its decimals from its own size; linear ticks share one step.
     const ownStep = ticks.length >= 2;
     if (!ownStep) ticks = niceTicks(...domain);
     const step = ticks[1] - ticks[0];
-    const labelled = ticks.map((v) => [v, formatTick(v, measure.shownFormat, ownStep ? v : step)]);
+    const format = group[0].measure.shownFormat;
+    const labelled = ticks.map((v) => [v, formatTick(v, format, ownStep ? v : step)]);
     for (const panel of group) Object.assign(panel, { domain, log, includeZero, ticks: labelled });
-  };
-  if (state.shared_y) {
-    for (const measure of measures) setAxis(measure, panels.filter((p) => p.measure === measure));
-  } else {
-    for (const panel of panels) setAxis(panel.measure, [panel]);
   }
 
   return {
@@ -555,27 +550,13 @@ function drawPanel(panel, { times, grain, width, height, left, showX, noName, to
     }
   }
 
-  const path = (values, attrs, dotted = true) => {
-    let d = "";
-    let pen = "M";
-    values.forEach((v, i) => {
-      const py = y(v);
-      if (py == null) {
-        pen = "M";
-        return;
-      }
-      d += `${pen}${x(i).toFixed(1)},${py.toFixed(1)}`;
-      // A stroke of no length, so that a value between two gaps is painted as a dot by its round cap.
-      if (pen === "M" && dotted) d += "h0";
-      pen = "L";
-    });
-    return s("path", { class: "cb-line", d, ...attrs });
-  };
   const dot = (i, v, r, line) => s("circle", { cx: x(i), cy: y(v), r, style: `fill: ${line.stroke}` });
 
   for (const line of lines) {
     const style = `stroke: ${line.stroke}; stroke-width: ${line.width}`;
-    svg.append(path(line.values, { style, ...(line.reference && { "stroke-dasharray": "1.5 3.5" }) }));
+    // A stroke of no length, so that a value between two gaps is painted as a dot by its round cap.
+    const d = pathData(line.values, x, y, "h0");
+    svg.append(s("path", { class: "cb-line", d, style, ...(line.reference && { "stroke-dasharray": "1.5 3.5" }) }));
     if (line.colored && times.length <= 40) {
       line.values.forEach((v, i) => {
         if (y(v) != null) svg.append(dot(i, v, 2.5, line));
@@ -586,9 +567,10 @@ function drawPanel(panel, { times, grain, width, height, left, showX, noName, to
   for (const line of lines) {
     if (!line.colored || !line.smoothed) continue;
     // No dot for a lone smoothed value: the halo's would paint over the raw value's.
+    const d = pathData(line.smoothed, x, y);
     svg.append(
-      path(line.smoothed, { class: "cb-line cb-halo" }, false),
-      path(line.smoothed, { class: "cb-line cb-smoothed", style: `stroke: ${line.stroke}` }, false),
+      s("path", { class: "cb-line cb-halo", d }),
+      s("path", { class: "cb-line cb-smoothed", d, style: `stroke: ${line.stroke}` }),
     );
   }
 
@@ -713,15 +695,6 @@ function render({ model, el }) {
   });
   const dropdown = (name, ...content) =>
     h("button", { ...opens(name), class: "cb-select" }, h("span", {}, ...content), chevron());
-  const segmented = (options, onpick, key) => {
-    const buttons = options.map(([value, text]) =>
-      h("button", { type: "button", "data-value": value, "data-key": `${key}:${value}`, onclick: () => onpick(value) }, text),
-    );
-    return { node: h("span", { class: "cb-seg" }, ...buttons), buttons };
-  };
-  const press = ({ buttons }, value) => {
-    for (const button of buttons) button.setAttribute("aria-pressed", button.dataset.value === value);
-  };
   // `also` returns further traits to set along with the ticked one.
   const checkbox = (name, text, also = () => ({})) => {
     const onchange = (e) => set({ [name]: e.target.checked, ...also(e.target.checked) });
@@ -738,13 +711,12 @@ function render({ model, el }) {
   const group = (...fields) => h("div", { class: "cb-group" }, ...fields);
 
   const grains = Object.keys(spec.grains);
-  const grainSeg = segmented(
-    grains.map((option) => [option, GRAIN_WORDS[option]]),
-    (grain) => {
+  const grainButtons = grains.map((grain) => {
+    const onclick = () => {
       if (grain !== model.get("grain")) set({ grain, smooth_window: spec.grains[grain][0] });
-    },
-    "grain",
-  );
+    };
+    return h("button", { type: "button", onclick }, GRAIN_WORDS[grain]);
+  });
   const measuresPick = dropdown("measures");
   measuresPick.classList.add("cb-wide");
   const smoothingPick = dropdown("smoothing");
@@ -755,7 +727,7 @@ function render({ model, el }) {
   const [zeroBox, zeroLabel] = checkbox("include_zero", "Include zero");
 
   const measuresField = field("Measures", measuresPick);
-  const grainField = field("Grain", grainSeg.node);
+  const grainField = field("Grain", h("span", { class: "cb-seg" }, ...grainButtons));
   grainField.hidden = grains.length < 2;
   const row = (...groups) => h("div", { class: "cb-settings-row" }, ...groups);
 
@@ -1127,7 +1099,7 @@ function render({ model, el }) {
   const drawSettings = (view) => {
     const { slots, measures } = view;
     measuresPick.firstChild.textContent = listLabel(measures);
-    press(grainSeg, model.get("grain"));
+    grainButtons.forEach((button, i) => button.setAttribute("aria-pressed", grains[i] === model.get("grain")));
 
     placement.replaceChildren(...placementRow(slots));
 
@@ -1197,17 +1169,8 @@ function render({ model, el }) {
     const present = total.filter((v) => v != null);
     const lo = Math.min(...present);
     const spread = Math.max(...present) - lo || 1;
-    let d = "";
-    let pen = "M";
-    total.forEach((v, i) => {
-      if (v == null) {
-        pen = "M";
-        return;
-      }
-      d += `${pen}${((i / last) * 1000).toFixed(1)},${(90 - ((v - lo) / spread) * 80).toFixed(1)}`;
-      pen = "L";
-    });
-    spark.setAttribute("d", d);
+    const y = yScale([lo, lo + spread], [10, 90], false);
+    spark.setAttribute("d", pathData(total, (i) => (i / last) * 1000, y));
 
     // Positions run between the two handle widths, so the handles never overlap.
     const inner = (fraction) => `(100% - 20px) * ${fraction}`;
@@ -1240,16 +1203,12 @@ function render({ model, el }) {
       node.style.left = `${left}px`;
       return left;
     };
-    // Both handles on one period: one label names it.
-    endLabel.hidden = start === end;
-    if (start === end) {
-      place(startLabel, (startCentre + endCentre) / 2);
-      return;
-    }
+    endLabel.hidden = false;
     const startLeft = place(startLabel, startCentre);
     const endLeft = place(endLabel, endCentre);
     if (endLeft - (startLeft + startLabel.offsetWidth) >= 8) return;
-    startLabel.textContent += ` – ${endLabel.textContent}`;
+    // Both handles on one period: one label names it.
+    if (start !== end) startLabel.textContent += ` – ${endLabel.textContent}`;
     endLabel.hidden = true;
     place(startLabel, (startCentre + endCentre) / 2);
   };
@@ -1341,15 +1300,13 @@ function render({ model, el }) {
     const ready = isReady(data, spec, state);
     const focusKey = focusedKey();
     drawToggle();
+    drawSettings(layoutOf(spec, state));
     if (ready) {
       const view = buildView(spec, data, state, currentRange());
       drawTitle(view);
-      drawSettings(view);
       drawLegend(view);
       drawGrid(view);
       drawRange(view);
-    } else {
-      drawSettings(layoutOf(spec, state));
     }
     for (const node of [headtext, legend, grid, range]) node.classList.toggle("cb-waiting", !ready);
     renderMenu();

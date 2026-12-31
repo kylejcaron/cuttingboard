@@ -21,22 +21,17 @@ _STATIC: Final = Path(__file__).parent / "static"
 _WINDOWS: Final = {"day": (7, 28), "week": (4, 13), "month": (3, 12)}
 _METHODS: Final = ("rolling", "ewm")
 _SLOTS: Final = ("lines", "rows", "columns")
-_SETTINGS: Final = (
+# the settings that `check_settings` has a rule for
+_CHECKED: Final = (
     "measures",
     *_SLOTS,
     "grain",
-    "smooth",
     "smooth_method",
     "smooth_window",
-    "share",
-    "shared_y",
     "log_scale",
     "include_zero",
     "focus",
     "date_range",
-    "title",
-    "subtitle",
-    "show_settings",
 )
 
 
@@ -44,11 +39,13 @@ def _options(values: Sequence[str]) -> str:
     return ", ".join(repr(value) for value in values) or "none"
 
 
-def _is_iso_date(text: str) -> bool:
+def _is_range(span: list[str]) -> bool:
+    """Whether `span` is a start and an end date, in order, as ``YYYY-MM-DD`` text."""
     try:
-        return date.fromisoformat(text).isoformat() == text
+        dates = [date.fromisoformat(day).isoformat() for day in span]
     except ValueError:
         return False
+    return len(span) == 2 and span == sorted(dates)
 
 
 def _check_measures(measures: list[str], names: list[str]) -> None:
@@ -83,7 +80,7 @@ def check_settings(settings: dict, spec: dict) -> None:
     Parameters
     ----------
     settings
-        Every setting of the widget by name.
+        The settings by name; those with no rule may be left out.
     spec
         What the table offers: the widget's ``_spec``.
 
@@ -122,13 +119,7 @@ def check_settings(settings: dict, spec: dict) -> None:
 
     span = settings["date_range"]
     first, last = spec["dates"]
-    if span and not (
-        len(span) == 2
-        and all(_is_iso_date(day) for day in span)
-        and span[0] <= span[1]
-        and span[0] <= last
-        and span[1] >= first
-    ):
+    if span and not (_is_range(span) and span[0] <= last and span[1] >= first):
         raise ValueError(
             f"date_range must be [] or a start and end date that overlap {first} to {last}; "
             f"got {span!r}"
@@ -185,19 +176,16 @@ def _build_spec(
 
 
 def _needed(spec: dict, settings: Mapping[str, Any]) -> tuple[list[str], list[str]]:
-    """List the breakouts and columns the charts need, both in a fixed order."""
+    """List the breakouts and columns the charts need."""
     held = {settings[slot] for slot in _SLOTS}
     by = [breakout["name"] for breakout in spec["breakouts"] if breakout["name"] in held]
-    used = {
+    columns = dict.fromkeys(
         column
         for measure in spec["measures"]
         if measure["name"] in settings["measures"]
         for column in measure["components"]
-    }
-    every = dict.fromkeys(
-        column for measure in spec["measures"] for column in measure["components"]
     )
-    return by, [column for column in every if column in used]
+    return by, list(columns)
 
 
 class CuttingBoard(anywidget.AnyWidget):
@@ -350,12 +338,7 @@ class CuttingBoard(anywidget.AnyWidget):
 
         span = [str(day)[:10] for day in date_range or ()]
         first, last = cube.dates
-        if (
-            len(span) == 2
-            and all(_is_iso_date(day) for day in span)
-            and span[0] <= span[1]
-            and (span[0] > last or span[1] < first)
-        ):
+        if _is_range(span) and (span[0] > last or span[1] < first):
             warnings.warn(
                 f"date_range={span!r} is outside what the table draws ({first} to {last}); "
                 "using all dates",
@@ -399,9 +382,9 @@ class CuttingBoard(anywidget.AnyWidget):
         self._cube = cube
         super().__init__(_spec=spec, _data=cube.view(*_needed(spec, settings)), **settings)
 
-    @traitlets.validate(*_SETTINGS)
+    @traitlets.validate(*_CHECKED)
     def _validate_setting(self, proposal: Any) -> Any:
-        settings = {name: getattr(self, name) for name in _SETTINGS}
+        settings = {name: getattr(self, name) for name in _CHECKED}
         settings[proposal["trait"].name] = proposal["value"]
         try:
             check_settings(settings, self._spec)
@@ -414,5 +397,5 @@ class CuttingBoard(anywidget.AnyWidget):
     def _sum_again(self, _change: Any) -> None:
         settings = {name: getattr(self, name) for name in ("measures", *_SLOTS)}
         by, columns = _needed(self._spec, settings)
-        if (by, columns) != (self._data["by"], self._data["columns"]):
+        if (by, set(columns)) != (self._data["by"], set(self._data["columns"])):
             self._data = self._cube.view(by, columns)

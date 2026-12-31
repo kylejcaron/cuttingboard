@@ -252,16 +252,13 @@ class Cube:
             series of values per combination of the `by` breakouts and their totals.
             None in a key means summed over that breakout; None as a value is a gap.
         """
-        placed = [(i, name) for i, name in enumerate(self.breakouts) if name in by]
-        ranks = [
-            {value: rank for rank, value in enumerate(self.breakouts[name])} for _, name in placed
-        ]
+        names = [f"b{i}" for i, name in enumerate(self.breakouts) if name in by]
         indices = [self._components.index(column) for column in columns]
-        aggregates = [nw.col(f"{p}{j}").sum() for p in "mn" for j in indices]
+        sums = [f"{p}{j}" for p in "mn" for j in indices]
         subsets = [
             subset
-            for size in range(len(placed) + 1)
-            for subset in itertools.combinations(range(len(placed)), size)
+            for size in range(len(names) + 1)
+            for subset in itertools.combinations(names, size)
         ]
 
         # The first grain holds every row, so it names the series of the coarser ones.
@@ -275,33 +272,23 @@ class Cube:
                 key: [[None] * len(dates) for _ in indices] for key in keys
             }
             for subset in subsets:
-                names = [f"b{placed[p][0]}" for p in subset]
-                summed = rows.group_by([grain, *names]).agg(*aggregates)
+                summed = rows.group_by([grain, *subset]).agg(nw.col(*sums).sum())
                 lists = [
-                    summed[name].to_list()
-                    for name in (grain, *names, *(f"{p}{j}" for p in "mn" for j in indices))
+                    summed[name].to_list() if name in summed.columns else [None] * len(summed)
+                    for name in (grain, *names, *sums)
                 ]
                 for row in zip(*lists, strict=True):
-                    key: list[str | None] = [None] * len(placed)
-                    for p, value in zip(subset, row[1 : 1 + len(subset)], strict=True):
-                        key[p] = value
-                    values = series.get(tuple(key))
-                    if values is None:
-                        values = series[tuple(key)] = [[None] * len(dates) for _ in indices]
+                    key = row[1 : 1 + len(names)]
+                    if key not in series:
+                        series[key] = [[None] * len(dates) for _ in indices]
                     day = position[row[0]]
-                    numbers = row[1 + len(subset) :]
-                    for j, column in enumerate(values):
+                    numbers = row[1 + len(names) :]
+                    for j, column in enumerate(series[key]):
                         total, count = numbers[j], numbers[len(indices) + j]
                         if count and math.isfinite(total):
                             column[day] = total
             if not keys:
-                keys = sorted(
-                    series,
-                    key=lambda key: (
-                        sum(value is not None for value in key),
-                        [(p, ranks[p][value]) for p, value in enumerate(key) if value is not None],
-                    ),
-                )
+                keys = sorted(series, key=repr)
             grains[grain] = {
                 "dates": dates,
                 "ends": list(self._periods[grain].values()),
@@ -310,4 +297,5 @@ class Cube:
                     for key in keys
                 ],
             }
-        return {"by": [name for _, name in placed], "columns": list(columns), "grains": grains}
+        placed = [name for name in self.breakouts if name in by]
+        return {"by": placed, "columns": list(columns), "grains": grains}

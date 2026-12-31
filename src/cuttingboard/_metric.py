@@ -19,20 +19,6 @@ _OPERATORS: Final[dict[type[ast.operator], str]] = {
 }
 
 
-class _Refused(Exception):
-    """A node of a formula that is not one of the allowed kinds."""
-
-
-def _is_allowed_number(value: int | float) -> bool:
-    """Whether a constant is a finite number; booleans are not numbers here."""
-    if isinstance(value, bool):
-        return False
-    try:
-        return math.isfinite(value)
-    except OverflowError:
-        return False
-
-
 def _convert(node: ast.expr, columns: list[str]) -> Tree:
     """Turn one node of a parsed formula into a tree, collecting columns in order of use."""
     match node:
@@ -40,14 +26,16 @@ def _convert(node: ast.expr, columns: list[str]) -> Tree:
             return [_OPERATORS[type(op)], _convert(left, columns), _convert(right, columns)]
         case ast.UnaryOp(op=ast.USub(), operand=operand):
             return ["-", 0, _convert(operand, columns)]
-        case ast.Constant(value=(int() | float()) as value) if _is_allowed_number(value):
+        case ast.Constant(value=bool()):
+            raise ValueError
+        case ast.Constant(value=(int() | float()) as value) if math.isfinite(value):
             return value
         case ast.Name(id=name):
             if name not in columns:
                 columns.append(name)
             return name
         case _:
-            raise _Refused
+            raise ValueError
 
 
 def _parse(formula: str) -> tuple[Tree, list[str]]:
@@ -57,7 +45,7 @@ def _parse(formula: str) -> tuple[Tree, list[str]]:
         expression = ast.parse(formula.strip(), mode="eval").body
         columns: list[str] = []
         tree = _convert(expression, columns)
-    except (SyntaxError, RecursionError, _Refused):
+    except (SyntaxError, RecursionError, OverflowError, ValueError):
         raise ValueError(f"formula {formula!r} is not allowed: {allowed}") from None
     if not columns:
         raise ValueError(f"formula {formula!r} must use at least one column name")

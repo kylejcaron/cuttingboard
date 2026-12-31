@@ -76,9 +76,11 @@ test("a single period is labelled, whatever its weekday", () => {
 
 test("every slot case repairs to the layout Python accepts", () => {
   const cases = JSON.parse(readFileSync(new URL("slot_cases.json", import.meta.url)));
+  const empty = slots("", "", "");
   const names = ["platform", "market", "channel"];
-  for (const { measures, slots: given, repaired } of cases) {
-    assert.deepEqual(repairSlots(given, measures, names), repaired, JSON.stringify({ measures, given }));
+  for (const { measures, slots: given, repaired = given } of cases) {
+    const actual = repairSlots({ ...empty, ...given }, measures, names);
+    assert.deepEqual(actual, { ...empty, ...repaired }, JSON.stringify({ measures, given }));
   }
 });
 
