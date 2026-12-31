@@ -219,7 +219,8 @@ src/cuttingboard/_cube.py         table in, sums out
 src/cuttingboard/_widget.py       CuttingBoard, check_settings
 src/cuttingboard/static/          widget.js, widget.css
 examples/demo.py                  marimo notebook on synthetic data
-tests/                            test_metric, test_cube, test_widget, test_browser, widget.test.js
+tests/                            test_metric, test_cube, test_widget, widget.test.mjs, slot_cases.json,
+                                  test_browser and the notebook it serves, browser_app
 ```
 
 ## Landscape

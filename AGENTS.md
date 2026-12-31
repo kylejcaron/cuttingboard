@@ -4,7 +4,7 @@
 
 - `make setup`: sync the environment and install the git hooks.
 - `make lint`: run the pre-commit checks on every file.
-- `make typecheck`: run ty over `src`.
+- `make typecheck`: run ty over the project.
 - `make test`: the fast Python tests (`not slow`).
 - `make test-js`: the front-end tests, run with Node.
 - `make test-browser`: the browser tests (`slow`), which need Chromium.
