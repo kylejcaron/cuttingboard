@@ -13,6 +13,7 @@ import {
   repairSlots,
   selection,
   smooth,
+  timeTicks,
 } from "../src/cuttingboard/static/widget.js";
 
 const slots = (lines, rows, columns) => ({ lines, rows, columns });
@@ -59,6 +60,18 @@ test("ticks and label spacing", () => {
   assert.deepEqual(logTicks(1, 50), [1, 2, 5, 10, 20, 50]);
   assert.deepEqual(logTicks(1, 100), [1, 10, 100]);
   assert.deepEqual(deoverlap([100, 98, 20], 105), [105, 90, 20]);
+});
+
+test("a single period is labelled, whatever its weekday", () => {
+  const wednesday = Date.parse("2026-06-03");
+  const rows = [
+    ["day", "3 Jun 2026"],
+    ["month", "Jun 2026"],
+  ];
+  for (const [grain, text] of rows) {
+    const ticks = timeTicks(wednesday, wednesday, () => 40, 600, grain);
+    assert.deepEqual(ticks.map((tick) => [tick.x, tick.text]), [[40, text]]);
+  }
 });
 
 test("every slot case repairs to the layout Python accepts", () => {

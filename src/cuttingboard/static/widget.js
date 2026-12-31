@@ -1388,5 +1388,5 @@ function render({ model, el }) {
   };
 }
 
-export { evaluate, smooth, niceTicks, logTicks, deoverlap, selection, repairSlots, assignSlot, isReady, buildView };
+export { evaluate, smooth, niceTicks, logTicks, deoverlap, selection, repairSlots, assignSlot, isReady, buildView, timeTicks };
 export default { render };
