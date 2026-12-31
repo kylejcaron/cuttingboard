@@ -56,6 +56,12 @@ def _series(data, grain):
     return {tuple(line["key"]): line["values"] for line in data["grains"][grain]["series"]}
 
 
+_WEEKDAYS_AND_A_SATURDAY = sorted(
+    [d for d in _days(date(2026, 6, 1), date(2026, 6, 26)) if d.weekday() < 5]
+    + [date(2026, 6, 13)]
+)
+
+
 def test_every_cut_is_a_group_by_sum(make):
     combos = [("ios", "US", 1), ("ios", "UK", 2), ("web", "US", 4), ("web", "UK", 8)]
     rows = [
@@ -272,6 +278,38 @@ def test_grains_and_periods_follow_the_dates(make, days, expected):
             ["2026-01-31", "2026-04-30", "2026-07-31", "2026-10-31"],
             [1, 1, 1, 1],
             id="quarterly",
+        ),
+        pytest.param(
+            [date(2026, month, day) for month in range(1, 7) for day in (1, 15)],
+            "day",
+            [f"2026-{month:02}-{day:02}" for month in range(1, 7) for day in (1, 15)],
+            [f"2026-{month:02}-{day:02}" for month in range(1, 7) for day in (1, 15)],
+            [1] * 12,
+            id="twice a month",
+        ),
+        pytest.param(
+            _WEEKDAYS_AND_A_SATURDAY,
+            "day",
+            [str(d) for d in _WEEKDAYS_AND_A_SATURDAY],
+            [str(d) for d in _WEEKDAYS_AND_A_SATURDAY],
+            [1] * 21,
+            id="one saturday",
+        ),
+        pytest.param(
+            _WEEKDAYS_AND_A_SATURDAY,
+            "week",
+            _mondays(date(2026, 6, 1), 4),
+            ["2026-06-07", "2026-06-14", "2026-06-21", "2026-06-28"],
+            [5, 6, 5, 5],
+            id="one saturday keeps a week ending friday",
+        ),
+        pytest.param(
+            [date(2026, 1, 5) + timedelta(weeks=i, days=int(i == 10)) for i in range(26)],
+            "day",
+            [*_mondays(date(2026, 1, 5), 11), "2026-03-17", *_mondays(date(2026, 3, 23), 15)],
+            [*_mondays(date(2026, 1, 5), 11), "2026-03-17", *_mondays(date(2026, 3, 23), 15)],
+            [*[1] * 10, None, *[1] * 16],
+            id="one monday moved to tuesday",
         ),
     ],
 )

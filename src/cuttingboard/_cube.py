@@ -5,6 +5,7 @@ from __future__ import annotations
 import calendar
 import itertools
 import math
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from typing import Any, Final, NamedTuple
@@ -72,8 +73,13 @@ def _grains(days: list[date]) -> dict[str, _Grain]:
         dates = {day: day.isoformat() for day in steps}
         return {"week": _Grain({day: dates[day] for day in days}, {d: d for d in dates.values()})}
 
-    weekdays = {day.weekday() for day in days}
-    dates = [day.isoformat() for day in steps if day.weekday() in weekdays]
+    # A day with no rows is missing only on a weekday that has rows in at least half the weeks.
+    used = Counter(day.weekday() for day in days)
+    weeks = (last - first).days // 7 + 1
+    usual = {weekday for weekday, count in used.items() if 2 * count >= weeks}
+    present = set(days)
+    dates = [day.isoformat() for day in steps if day in present or day.weekday() in usual]
+    expected = usual or set(used)
     grains = {"day": _Grain({day: day.isoformat() for day in days}, {day: day for day in dates})}
     for grain, period in (("week", _week), ("month", _month)):
         periods = {}
@@ -81,7 +87,7 @@ def _grains(days: list[date]) -> dict[str, _Grain]:
         while start <= last:
             # Partial if the table stops short of a day it would have had a row for.
             short = any(
-                other.weekday() in weekdays and not first <= other <= last
+                other.weekday() in expected and not first <= other <= last
                 for other in (start + timedelta(i) for i in range((end - start).days + 1))
             )
             if not short:
