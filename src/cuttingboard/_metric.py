@@ -25,7 +25,12 @@ class _Refused(Exception):
 
 def _is_allowed_number(value: int | float) -> bool:
     """Whether a constant is a finite number; booleans are not numbers here."""
-    return not isinstance(value, bool) and math.isfinite(value)
+    if isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _convert(node: ast.expr, columns: list[str]) -> Tree:
@@ -49,10 +54,10 @@ def _parse(formula: str) -> tuple[Tree, list[str]]:
     """Parse a formula into its tree and the columns it uses, refusing anything else."""
     allowed = "use + - * /, brackets, numbers and column names"
     try:
-        expression = ast.parse(formula, mode="eval").body
+        expression = ast.parse(formula.strip(), mode="eval").body
         columns: list[str] = []
         tree = _convert(expression, columns)
-    except (SyntaxError, _Refused):
+    except (SyntaxError, RecursionError, _Refused):
         raise ValueError(f"formula {formula!r} is not allowed: {allowed}") from None
     if not columns:
         raise ValueError(f"formula {formula!r} must use at least one column name")

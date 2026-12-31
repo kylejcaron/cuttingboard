@@ -7,6 +7,7 @@ from cuttingboard import Metric
     ("formula", "tree"),
     [
         (None, "orders"),
+        (" a / b ", ["/", "a", "b"]),
         ("a / b", ["/", "a", "b"]),
         ("(a - b) * 100", ["*", ["-", "a", "b"], 100]),
         ("a - b - c", ["-", ["-", "a", "b"], "c"]),
@@ -22,6 +23,8 @@ def test_formula_becomes_a_tree(formula, tree):
     [
         "",
         "a +",
+        " + ".join(["a"] * 2000),
+        "a * " + "1" * 400,
         "f(a)",
         "a.b",
         "a ** b",
