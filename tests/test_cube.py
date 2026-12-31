@@ -311,6 +311,17 @@ def test_grains_and_periods_follow_the_dates(make, days, expected):
             [*[1] * 10, None, *[1] * 16],
             id="one monday moved to tuesday",
         ),
+        pytest.param(
+            [
+                *_days(date(2026, 1, 1), date(2026, 1, 14)),
+                *_days(date(2026, 3, 1), date(2026, 3, 14)),
+            ],
+            "day",
+            [str(d) for d in _days(date(2026, 1, 1), date(2026, 3, 14))],
+            [str(d) for d in _days(date(2026, 1, 1), date(2026, 3, 14))],
+            [*[1] * 14, *[None] * 45, *[1] * 14],
+            id="a long outage",
+        ),
     ],
 )
 def test_dates_missing_from_the_table_are_gaps(make, days, grain, dates, ends, orders):

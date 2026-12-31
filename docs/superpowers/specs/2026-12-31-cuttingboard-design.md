@@ -88,14 +88,14 @@ breakouts. For each view it sums that to the breakouts placed in the slots.
   at the table's own step, which is the greatest common divisor of the gaps between its dates: days
   for a daily table, weeks for a weekly one, months for a monthly one (so a quarterly table steps by
   three months and has no gaps). In a daily table a day counts as missing only on a usual weekday, one
-  with rows in at least half of the table's weeks, so weekends, one odd date or a table of 1sts and
-  15ths do not break a line into dots. A gap also blanks the rolling averages that cover it.
+  with rows in at least half of the weeks that have any, so weekends, one odd date or a table of 1sts
+  and 15ths do not break a line into dots. A gap also blanks the rolling averages that cover it.
 - **Null dimension values** become a value named `(missing)`, so that lines still add up to the
   total.
 - **Week and month** are sums of days; weeks start on Monday. A period at either end is left out if
   the table stops short of it: some day of the period lies outside the table's dates and falls on a
-  usual weekday (or, if there is none, on any weekday the table uses). So a Monday-to-Friday table keeps a week that ends on Friday. Days
-  missing inside the table do not remove a period.
+  usual weekday (or, if there is none, on any weekday the table uses). So a Monday-to-Friday table
+  keeps a week that ends on Friday. Days missing inside the table do not remove a period.
 - **Weekly and monthly tables** work as they are, with nothing trimmed. With two or more dates and at
   most one in any calendar month, the table is monthly, whether dated at the start or end of the
   month, and each month is labelled by its first day. Otherwise, if all gaps are multiples of seven

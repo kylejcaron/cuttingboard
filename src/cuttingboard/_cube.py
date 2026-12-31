@@ -73,9 +73,9 @@ def _grains(days: list[date]) -> dict[str, _Grain]:
         dates = {day: day.isoformat() for day in steps}
         return {"week": _Grain({day: dates[day] for day in days}, {d: d for d in dates.values()})}
 
-    # A day with no rows is missing only on a weekday that has rows in at least half the weeks.
+    # A day with no rows is missing only on a weekday that has rows in half the weeks with any.
     used = Counter(day.weekday() for day in days)
-    weeks = (last - first).days // 7 + 1
+    weeks = len({_week(day)[0] for day in days})
     usual = {weekday for weekday, count in used.items() if 2 * count >= weeks}
     present = set(days)
     dates = [day.isoformat() for day in steps if day in present or day.weekday() in usual]
