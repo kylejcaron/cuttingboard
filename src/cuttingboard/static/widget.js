@@ -1,1 +1,1394 @@
-export default { render() {} };
+// cuttingboard: a time series dashboard widget. Lines only, direct labels, small multiples.
+//
+// `_spec` says what is on offer and never changes. `_data` holds the sums for the breakouts in the
+// slots. Every value from either is shown as a text node or an attribute, never as markup or code.
+
+// ---------------------------------------------------------------- pure functions
+
+const PALETTE = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#D55E00", "#56B4E9"];
+const GRAY = "#8a8a8a";
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const DAYS = "Sun Mon Tue Wed Thu Fri Sat".split(" ");
+const DAY_MS = 86400000;
+const GRAIN_WORDS = { day: "Day", week: "Week", month: "Month" };
+const SLOTS = ["lines", "rows", "columns"];
+const SLOT_NAMES = { lines: "Lines", rows: "Rows", columns: "Columns" };
+
+function smooth(values, kind, window) {
+  if (kind === "rolling") {
+    return values.map((_, i) => {
+      if (i < window - 1) return null;
+      let sum = 0;
+      for (let j = i - window + 1; j <= i; j++) {
+        if (values[j] == null) return null;
+        sum += values[j];
+      }
+      return sum / window;
+    });
+  }
+  if (kind === "ewm") {
+    const alpha = 2 / (window + 1);
+    let mean = null;
+    return values.map((v) => {
+      if (v == null) return null;
+      mean = mean == null ? v : alpha * v + (1 - alpha) * mean;
+      return mean;
+    });
+  }
+  return values;
+}
+
+const finite = (v) => (Number.isFinite(v) ? v : null);
+
+const OPERATORS = {
+  "+": (a, b) => a + b,
+  "-": (a, b) => a - b,
+  "*": (a, b) => a * b,
+  "/": (a, b) => a / b,
+};
+
+// The series of a metric's tree: a column name, a number, or `[operator, left, right]`.
+// `columns` maps each column name in the tree to its array.
+function evaluate(tree, columns) {
+  if (typeof tree === "string") return columns[tree];
+  // The value of a node at date `i`; a missing part or a division by zero is a gap.
+  const compile = (node) => {
+    if (typeof node === "number") return () => node;
+    if (typeof node === "string") {
+      const values = columns[node];
+      return (i) => values[i];
+    }
+    const [operator, left, right] = node;
+    const combine = OPERATORS[operator];
+    const a = compile(left);
+    const b = compile(right);
+    return (i) => {
+      const x = a(i);
+      const y = b(i);
+      return x == null || y == null ? null : finite(combine(x, y));
+    };
+  };
+  const at = compile(tree);
+  return Array.from(Object.values(columns)[0], (_, i) => at(i));
+}
+
+// 3-5 ticks inside [lo, hi] with steps of 1, 2 or 5 times a power of ten.
+function niceTicks(lo, hi) {
+  const ticksFor = (step) => {
+    const ticks = [];
+    for (let k = Math.ceil(lo / step); k * step <= hi; k++) ticks.push(k * step);
+    return ticks;
+  };
+  let power = 10 ** Math.floor(Math.log10((hi - lo) / 10));
+  let previous = [];
+  for (;;) {
+    for (const m of [1, 2, 5]) {
+      const ticks = ticksFor(m * power);
+      if (ticks.length <= 5) return ticks.length >= 3 ? ticks : previous;
+      previous = ticks;
+    }
+    power *= 10;
+  }
+}
+
+function unitOf(v) {
+  const a = Math.abs(v);
+  if (a >= 1e9) return [1e9, "B"];
+  if (a >= 1e6) return [1e6, "M"];
+  if (a >= 1e3) return [1e3, "k"];
+  return [1, ""];
+}
+
+function formatValue(v, format) {
+  if (v == null) return "–";
+  if (format === "percent") return (v * 100).toFixed(1) + "%";
+  const sign = v < 0 ? "-" : "";
+  const money = format === "currency" ? "$" : "";
+  const a = Math.abs(v);
+  const [unit, suffix] = unitOf(a);
+  let digits = 1;
+  if (unit === 1) digits = money ? 2 : a < 10 && !Number.isInteger(a) ? 1 : 0;
+  return sign + money + (a / unit).toFixed(digits) + suffix;
+}
+
+// Tick labels take as many decimals as the step needs.
+function formatTick(v, format, step) {
+  const decimals = (s) => Math.max(0, -Math.floor(Math.log10(s) + 1e-9));
+  if (format === "percent") return (v * 100).toFixed(decimals(step * 100)) + "%";
+  const sign = v < 0 ? "-" : "";
+  const money = format === "currency" ? "$" : "";
+  const [unit, suffix] = unitOf(v);
+  const digits = money && unit === 1 ? Math.max(2, decimals(step)) : decimals(step / unit);
+  return sign + money + (Math.abs(v) / unit).toFixed(digits) + suffix;
+}
+
+// Push label positions apart, keeping the stack above `bottom`. Returns them in input order.
+function deoverlap(ys, bottom, gap = 15) {
+  const order = ys.map((_, i) => i).sort((a, b) => ys[a] - ys[b]);
+  const out = ys.slice();
+  let min = -Infinity;
+  for (const i of order) {
+    out[i] = Math.max(out[i], min);
+    min = out[i] + gap;
+  }
+  let max = bottom;
+  for (const i of order.reverse()) {
+    out[i] = Math.min(out[i], max);
+    max = out[i] - gap;
+  }
+  return out;
+}
+
+// The one place that maps a value to a pixel; null for values that cannot be drawn.
+function yScale([lo, hi], [top, bottom], log) {
+  const f = log ? Math.log10 : (v) => v;
+  return (v) =>
+    v == null || (log && v <= 0) ? null : bottom - ((f(v) - f(lo)) / (f(hi) - f(lo))) * (bottom - top);
+}
+
+// 1, 2, 5 × 10ⁿ inside a positive domain; only powers of ten if that is more than 6.
+function logTicks(lo, hi) {
+  const ticks = [];
+  for (let n = Math.floor(Math.log10(lo)); n <= Math.log10(hi); n++) {
+    for (const m of [1, 2, 5]) {
+      const v = m * 10 ** n;
+      if (v >= lo && v <= hi) ticks.push({ v, m });
+    }
+  }
+  return (ticks.length > 6 ? ticks.filter((t) => t.m === 1) : ticks).map((t) => t.v);
+}
+
+// ---------------------------------------------------------------- slots
+
+const isBreakout = (item) => item !== "" && item !== "measures";
+
+// A valid `{lines, rows, columns}` from any state.
+function repairSlots(slots, measureCount, breakoutNames) {
+  const out = { lines: "", rows: "", columns: "" };
+  // At most two breakouts, each once; earlier slots win.
+  const placed = [];
+  for (const slot of SLOTS) {
+    const item = slots[slot];
+    if (item === "measures") {
+      if (slot !== "lines" && measureCount > 1) out[slot] = item;
+    } else if (breakoutNames.includes(item) && !placed.includes(item) && placed.length < 2) {
+      out[slot] = item;
+      placed.push(item);
+    }
+  }
+  if (measureCount <= 1) return out;
+  // Several measures sit in exactly one of rows and columns.
+  if (out.rows === "measures") {
+    if (out.columns === "measures") out.columns = "";
+  } else if (out.columns !== "measures") {
+    if (!out.rows) out.rows = "measures";
+    else {
+      if (out.columns) out.lines = out.columns;
+      out.columns = "measures";
+    }
+  }
+  return out;
+}
+
+// The slots after the user picks `item` for `slot`; an item from another slot swaps places.
+function assignSlot(slots, slot, item, measureCount, breakoutNames) {
+  const previous = slots[slot];
+  const from = item && SLOTS.find((other) => other !== slot && slots[other] === item);
+  const next = { ...slots, [slot]: item };
+  if (from) next[from] = from === "lines" && previous === "measures" ? "" : previous;
+  return repairSlots(next, measureCount, breakoutNames);
+}
+
+// The breakout that gives series their colour: the one on lines, else the only one placed.
+function colouredBreakout(slots) {
+  const placed = SLOTS.map((slot) => slots[slot]).filter(isBreakout);
+  return slots.lines || (placed.length === 1 ? placed[0] : "");
+}
+
+// ---------------------------------------------------------------- formatting and ranges
+
+function formatDate(iso, grain = "day", weekday = false) {
+  const d = new Date(iso);
+  const month = `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  if (grain === "month") return month;
+  const text = `${d.getUTCDate()} ${month}`;
+  if (grain === "week") return `Week of ${text}`;
+  return weekday ? `${DAYS[d.getUTCDay()]} ${text}` : text;
+}
+
+function smoothingText(method, periods, grain, average = "average") {
+  return `${periods}-${grain} ${method === "ewm" ? "EWM" : average}`;
+}
+
+// First and last index of the dates inside `range`; everything if that leaves fewer than 2.
+function selection(dates, range) {
+  const [start, end] = range;
+  const from = dates.findIndex((d) => d >= start);
+  const to = dates.findLastIndex((d) => d <= end);
+  return from >= 0 && to - from >= 1 ? [from, to] : [0, dates.length - 1];
+}
+
+// "A", "A and B" or "A + N more".
+function listLabel([a, b, ...rest]) {
+  if (rest.length) return `${a.label} + ${rest.length + 1} more`;
+  return b ? `${a.label} and ${b.label}` : (a?.label ?? "");
+}
+
+// A measure that is one column as it is adds up, so it can be a share; a formula cannot.
+const isAdditive = (measure) => typeof measure.tree === "string";
+
+// ---------------------------------------------------------------- DOM helpers
+
+function fill(node, attrs, children) {
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value);
+  }
+  node.append(...children);
+  return node;
+}
+
+const h = (tag, attrs = {}, ...children) => fill(document.createElement(tag), attrs, children);
+const s = (tag, attrs = {}, ...children) =>
+  fill(document.createElementNS("http://www.w3.org/2000/svg", tag), attrs, children);
+
+// ---------------------------------------------------------------- what to draw
+
+// What follows from the settings alone, without any sums: the slots and the measures.
+function layoutOf(spec, state) {
+  const slots = { lines: state.lines, rows: state.rows, columns: state.columns };
+  const breakoutByName = new Map(spec.breakouts.map((b) => [b.name, b]));
+  const placed = SLOTS.map((slot) => breakoutByName.get(slots[slot])).filter(Boolean);
+  const coloured = breakoutByName.get(colouredBreakout(slots));
+  const rowBreakout = breakoutByName.get(slots.rows);
+  const columnBreakout = breakoutByName.get(slots.columns);
+  const focus = coloured ? state.focus.filter((v) => coloured.values.includes(v)) : [];
+  // Two breakouts across the grid leave no total to take a share of.
+  const canShare = placed.length > 0 && !(rowBreakout && columnBreakout);
+
+  const measures = state.measures
+    .map((name) => spec.measures.find((m) => m.name === name))
+    .filter(Boolean)
+    .map((m) => {
+      const additive = isAdditive(m);
+      const shared = Boolean(state.share && canShare && additive);
+      return { ...m, additive, shared, shownFormat: shared ? "percent" : m.format };
+    });
+
+  return {
+    slots,
+    breakoutByName,
+    placed,
+    coloured,
+    focus,
+    measures,
+    canShare,
+    faceted: Boolean(rowBreakout || columnBreakout),
+  };
+}
+
+// Whether `_data` holds what the settings ask for: the placed breakouts and the measures' columns.
+function isReady(data, spec, state) {
+  const by = spec.breakouts.filter((b) => SLOTS.some((slot) => state[slot] === b.name));
+  const columns = new Set(data.columns);
+  return (
+    by.length === data.by.length &&
+    by.every((b, i) => b.name === data.by[i]) &&
+    spec.measures.every((m) => !state.measures.includes(m.name) || m.components.every((c) => columns.has(c)))
+  );
+}
+
+// The series of each grain of a `_data`, by key; built once and kept as long as the grain is.
+const seriesMaps = new WeakMap();
+function seriesByKey(grain) {
+  let map = seriesMaps.get(grain);
+  if (!map) {
+    map = new Map(grain.series.map(({ key, values }) => [JSON.stringify(key), values]));
+    seriesMaps.set(grain, map);
+  }
+  return map;
+}
+
+// Everything that is drawn: the layout, the series and the grid of panels. `data` must be ready.
+function buildView(spec, data, state, [from, to]) {
+  const layout = layoutOf(spec, state);
+  const { slots, breakoutByName, placed, focus, measures } = layout;
+  const grain = data.grains[state.grain];
+  const { dates } = grain;
+  const series = seriesByKey(grain);
+  // Transforms run on the whole series; only then is it cut to the selected periods.
+  const cut = (ys) => ys && ys.slice(from, to + 1);
+  const lineBreakout = breakoutByName.get(slots.lines);
+
+  // Raw columns for a list of fixed breakout values (none, one or two); undefined if absent.
+  // A key has one entry per breakout in `data.by`; null means summed over it.
+  const rawFor = (fixed) =>
+    series.get(JSON.stringify(data.by.map((name) => fixed.find((f) => f.breakout.name === name)?.value ?? null)));
+  const cache = new Map();
+  const computed = (measure, fixed) => {
+    const key = JSON.stringify([measure.name, ...fixed.map((f) => [f.breakout.name, f.value])]);
+    if (!cache.has(key)) {
+      const raw = rawFor(fixed);
+      // Smoothing applies to the parts, so a smoothed ratio is the ratio of smoothed parts.
+      const smoothedParts = () =>
+        Object.fromEntries(
+          measure.components.map((column) => [
+            column,
+            smooth(raw[column], state.smooth_method, state.smooth_window),
+          ]),
+        );
+      cache.set(
+        key,
+        raw
+          ? {
+              values: evaluate(measure.tree, raw),
+              smoothed: state.smooth ? evaluate(measure.tree, smoothedParts()) : null,
+            }
+          : null,
+      );
+    }
+    return cache.get(key);
+  };
+
+  // One line, cut to the selection, as a share of `totalFixed` if the measure is shared.
+  const line = (measure, fixed, totalFixed, attrs) => {
+    const own = computed(measure, fixed);
+    if (!own) return null;
+    const whole = measure.shared ? computed(measure, totalFixed) : null;
+    const asShown = (ys, denominator) =>
+      cut(
+        measure.shared
+          ? ys.map((v, i) => (v == null || denominator?.[i] == null ? null : finite(v / denominator[i])))
+          : ys,
+      );
+    return {
+      ...attrs,
+      values: asShown(own.values, whole?.values),
+      smoothed: own.smoothed && asShown(own.smoothed, whole?.smoothed),
+    };
+  };
+  const reference = (measure, fixed) => {
+    const own = !measure.additive && computed(measure, fixed);
+    if (!own) return [];
+    const color = "var(--cb-muted)";
+    return [{ name: "Total", color, stroke: color, width: 1.6, values: cut(own.values), reference: true }];
+  };
+
+  // `colored` lines get a smoothed companion and point dots; gray and reference lines do not.
+  const gray = (series, width) => ({ ...series, stroke: "var(--cb-context)", width });
+  const style = (series) => {
+    const focused = focus.includes(series.name);
+    if (focus.length && !focused) return gray(series, 1.2);
+    return { ...series, stroke: series.color, width: focused ? 2.4 : 1.8, focused, colored: true };
+  };
+  const valueAttrs = (breakout, value) => ({
+    name: value,
+    color: PALETTE[breakout.values.indexOf(value)] ?? GRAY,
+    focusable: true,
+  });
+
+  const linesOf = (measure, fixed) => {
+    if (lineBreakout) {
+      const lines = lineBreakout.values
+        .map((value) =>
+          line(measure, [...fixed, { breakout: lineBreakout, value }], fixed, valueAttrs(lineBreakout, value)),
+        )
+        .filter(Boolean)
+        .map(style);
+      // Unfocused first, so focused lines sit on top.
+      lines.sort((a, b) => !!a.focused - !!b.focused);
+      return [...reference(measure, fixed), ...lines];
+    }
+    // One breakout across the grid: its own value, over the others when the axis is shared.
+    if (placed.length === 1) {
+      const [{ breakout, value }] = fixed;
+      const main = line(measure, fixed, [], valueAttrs(breakout, value));
+      const own = main ? [style(main)] : [];
+      if (!state.shared_y) return own;
+      const behind = breakout.values
+        .filter((other) => other !== value)
+        .map((other) => line(measure, [{ breakout, value: other }], [], { name: other, context: true }))
+        .filter(Boolean)
+        .map((series) => gray({ ...series, color: "var(--cb-context)" }, 1));
+      return [...behind, ...reference(measure, []), ...own];
+    }
+    // Nothing to colour by: one line in the text colour.
+    const name = fixed.map((f) => f.value).join(" · ") || "Total";
+    const only = line(measure, fixed, [], { name, color: "currentColor" });
+    return only ? [style(only)] : [];
+  };
+
+  const axis = (slot) => {
+    if (slots[slot] === "measures") return measures.map((measure) => ({ measure }));
+    const breakout = breakoutByName.get(slots[slot]);
+    return breakout ? breakout.values.map((value) => ({ breakout, value })) : [{}];
+  };
+  const rowKeys = axis("rows");
+  const columnKeys = axis("columns");
+  const columns = columnKeys.length;
+  const panels = rowKeys.flatMap((rowKey) =>
+    columnKeys.map((columnKey) => {
+      const measure = rowKey.measure ?? columnKey.measure ?? measures[0];
+      const fixed = [rowKey, columnKey].filter((key) => key.breakout);
+      return { measure, rowKey, columnKey, lines: linesOf(measure, fixed), labels: columns === 1 };
+    }),
+  );
+
+  // Y domains come from the raw lines: per panel, or per measure with a shared axis.
+  // A log axis has no zero, so it wins over `include_zero`.
+  const log = state.log_scale;
+  const includeZero = state.include_zero && !log;
+  const extent = (group) => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const panel of group) {
+      for (const line of panel.lines) {
+        for (const v of line.values) {
+          if (v == null || (log && v <= 0)) continue;
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+      }
+    }
+    if (lo > hi) return log ? [1, 10] : [0, 1];
+    if (log) {
+      const pad = Math.log10(hi / lo) * 0.08 || 0.04;
+      return [lo / 10 ** pad, hi * 10 ** pad];
+    }
+    if (includeZero) {
+      lo = Math.min(lo, 0);
+      hi = Math.max(hi, 0);
+    }
+    const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.08 || 1;
+    return [lo - pad, hi + pad];
+  };
+  for (const panel of panels) {
+    const group = state.shared_y ? panels.filter((p) => p.measure === panel.measure) : [panel];
+    panel.domain = extent(group);
+    panel.log = log;
+    panel.includeZero = includeZero;
+    let ticks = log ? logTicks(...panel.domain) : [];
+    // Each log tick takes its decimals from its own size; linear ticks share one step.
+    const ownStep = ticks.length >= 2;
+    if (!ownStep) ticks = niceTicks(...panel.domain);
+    const step = ticks[1] - ticks[0];
+    panel.ticks = ticks.map((v) => [v, formatTick(v, panel.measure.shownFormat, ownStep ? v : step)]);
+  }
+
+  return {
+    ...layout,
+    allDates: dates,
+    dates: cut(dates),
+    sparkline: (measures.length && computed(measures[0], [])?.values) || [],
+    panels,
+    columns,
+  };
+}
+
+// ---------------------------------------------------------------- drawing
+
+function timeTicks(first, last, xAt, dayWidth) {
+  const ticks = [];
+  // Short spans tick on Mondays.
+  if (last - first <= 70 * DAY_MS) {
+    const every = Math.max(1, Math.ceil(48 / (7 * dayWidth)));
+    const monday = first + ((8 - new Date(first).getUTCDay()) % 7) * DAY_MS;
+    for (let time = monday; time <= last; time += every * 7 * DAY_MS) {
+      const d = new Date(time);
+      ticks.push({ x: xAt(time), text: `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}` });
+    }
+    return ticks;
+  }
+  // Every k-th month, aligned so that January is always one of them.
+  const k = [1, 2, 3, 6].find((n) => n * 30 * dayWidth >= 48) ?? 12;
+  const start = new Date(first);
+  const month = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
+  for (; month.getTime() <= last; month.setUTCMonth(month.getUTCMonth() + 1)) {
+    const m = month.getUTCMonth();
+    if (month.getTime() < first || m % k !== 0) continue;
+    const text = !ticks.length || m === 0 ? `${MONTHS[m]} ${month.getUTCFullYear()}` : MONTHS[m];
+    ticks.push({ x: xAt(month.getTime()), text });
+  }
+  return ticks;
+}
+
+function drawPanel(panel, { times, width, height, left, showX, noName, toggleFocus }) {
+  const { measure, lines, domain, ticks, log } = panel;
+  // A log chart needs room above its top tick for the word "log".
+  const top = log ? 22 : 8;
+  const bottom = height - (showX ? 22 : 8);
+  const y = yScale(domain, [top, bottom], log);
+  const ends = (panel.labels ? lines.filter((line) => !line.context) : [])
+    .map((line) => ({ line, value: line.values.findLast((v) => y(v) != null) }))
+    .filter((end) => end.value != null)
+    .map((end) => {
+      const formatted = formatValue(end.value, measure.shownFormat);
+      return { ...end, text: noName ? formatted : `${end.line.name} ${formatted}` };
+    });
+  // The right margin fits the longest end label.
+  const labelWidth = Math.max(0, ...ends.map((end) => end.text.length)) * 6.8 + 14;
+  const right = panel.labels ? Math.min(Math.max(60, labelWidth), width * 0.45) : 14;
+  const plotWidth = width - left - right;
+  const first = times[0];
+  const span = times.at(-1) - first || DAY_MS;
+  const xAt = (time) => left + ((time - first) / span) * plotWidth;
+  const x = (i) => xAt(times[i]);
+  const svg = s("svg", { width, height });
+
+  for (const [v, text] of ticks) {
+    svg.append(
+      s("line", {
+        class: panel.includeZero && v === 0 ? "cb-gridline cb-zeroline" : "cb-gridline",
+        x1: left,
+        x2: left + plotWidth,
+        y1: y(v),
+        y2: y(v),
+      }),
+      s("text", { class: "cb-axis", x: left - 6, y: y(v), "text-anchor": "end", "dominant-baseline": "central" }, text),
+    );
+  }
+  if (log && ticks.length) {
+    const [v, text] = ticks.at(-1);
+    svg.append(s("text", { class: "cb-axis", x: left - 6 - text.length * 7, y: y(v) - 11 }, "log"));
+  }
+  if (showX) {
+    for (const tick of timeTicks(first, times.at(-1), xAt, (plotWidth * DAY_MS) / span)) {
+      svg.append(s("text", { class: "cb-axis", x: tick.x, y: bottom + 16, "text-anchor": "middle" }, tick.text));
+    }
+  }
+
+  const path = (values, attrs) => {
+    let d = "";
+    let pen = "M";
+    values.forEach((v, i) => {
+      const py = y(v);
+      if (py == null) {
+        pen = "M";
+        return;
+      }
+      d += `${pen}${x(i).toFixed(1)},${py.toFixed(1)}`;
+      pen = "L";
+    });
+    return s("path", { class: "cb-line", d, ...attrs });
+  };
+  const dot = (i, v, r, line) => s("circle", { cx: x(i), cy: y(v), r, style: `fill: ${line.stroke}` });
+
+  for (const line of lines) {
+    const style = `stroke: ${line.stroke}; stroke-width: ${line.width}`;
+    svg.append(path(line.values, { style, ...(line.reference && { "stroke-dasharray": "1.5 3.5" }) }));
+    if (line.colored && times.length <= 40) {
+      line.values.forEach((v, i) => {
+        if (y(v) != null) svg.append(dot(i, v, 2.5, line));
+      });
+    }
+  }
+  // Smoothed lines go above every raw line, each on a background-coloured halo that cuts through them.
+  for (const line of lines) {
+    if (!line.colored || !line.smoothed) continue;
+    svg.append(
+      path(line.smoothed, { class: "cb-line cb-halo" }),
+      path(line.smoothed, { class: "cb-line cb-smoothed", style: `stroke: ${line.stroke}` }),
+    );
+  }
+
+  const ys = deoverlap(ends.map((end) => y(end.value)), bottom);
+  ends.forEach(({ line, text }, n) => {
+    // Gray lines are too faint as text, so unfocused labels use the muted colour.
+    const color = line.stroke === "var(--cb-context)" ? "var(--cb-muted)" : line.stroke;
+    const label = s(
+      "text",
+      {
+        x: left + plotWidth + 6,
+        y: ys[n],
+        "dominant-baseline": "central",
+        style: `fill: ${color}; font-weight: ${line.focused ? 700 : 400}`,
+      },
+      text,
+    );
+    if (line.focusable) {
+      label.classList.add("cb-clickable");
+      label.addEventListener("click", () => toggleFocus(line.name));
+    }
+    svg.append(label);
+  });
+
+  const hover = s("g", { class: "cb-hover" });
+  svg.append(hover);
+
+  // The date nearest to a pixel position.
+  const indexAt = (px) => {
+    let best = 0;
+    for (let i = 1; i < times.length; i++) {
+      if (Math.abs(x(i) - px) < Math.abs(x(best) - px)) best = i;
+    }
+    return best;
+  };
+  const mark = (i) => {
+    if (i == null) return hover.replaceChildren();
+    const dots = lines.filter((line) => y(line.values[i]) != null).map((line) => dot(i, line.values[i], 3, line));
+    hover.replaceChildren(s("line", { class: "cb-rule", x1: x(i), x2: x(i), y1: top, y2: bottom }), ...dots);
+  };
+
+  return { svg, indexAt, mark };
+}
+
+// `smoothedHeading` is null when smoothing is off; otherwise it heads a second value column.
+function tooltipContent(panel, date, i, smoothedHeading) {
+  const format = (v) => formatValue(v, panel.measure.shownFormat);
+  // The second column appears only if some row has a value for it.
+  const heading = panel.lines.some((line) => line.colored && line.smoothed?.[i] != null) ? smoothedHeading : null;
+  const row = (line) =>
+    h(
+      "div",
+      { class: line.focused ? "cb-tip-row cb-focused" : "cb-tip-row" },
+      h("span", { class: "cb-swatch", style: `background: ${line.color}` }),
+      h("span", {}, line.name),
+      h("span", { class: "cb-tip-value" }, format(line.values[i])),
+      ...(heading
+        ? [h("span", { class: "cb-tip-value cb-muted" }, line.colored && line.smoothed ? format(line.smoothed[i]) : "")]
+        : []),
+    );
+  const size = (line) => line.values[i] ?? -Infinity;
+  const series = panel.lines.filter((line) => !line.reference).sort((a, b) => size(b) - size(a) || 0);
+  const references = panel.lines.filter((line) => line.reference);
+  const table = h("div", { class: heading ? "cb-tip-table cb-tip-smoothed" : "cb-tip-table" });
+  if (heading) {
+    table.append(h("span", { class: "cb-tip-heading cb-muted" }, heading));
+  }
+  table.append(...[...series, ...references].map(row));
+  return [h("div", { class: "cb-tip-date" }, date), table];
+}
+
+// ---------------------------------------------------------------- widget
+
+function render({ model, el }) {
+  const spec = model.get("_spec");
+  const traits = [
+    "measures", "lines", "rows", "columns", "grain", "smooth", "smooth_method", "smooth_window",
+    "share", "shared_y", "log_scale", "include_zero", "focus", "title", "subtitle", "date_range",
+    "show_settings",
+  ];
+  const set = (values) => {
+    for (const [name, value] of Object.entries(values)) model.set(name, value);
+    model.save_changes();
+  };
+  const measureByName = new Map(spec.measures.map((m) => [m.name, m]));
+  // The measure that plots one raw column of a formula.
+  const partFor = (column) => spec.measures.find((m) => m.tree === column);
+  const selected = () => model.get("measures").filter((name) => measureByName.has(name));
+
+  const breakoutByName = new Map(spec.breakouts.map((b) => [b.name, b]));
+  const breakoutNames = spec.breakouts.map((b) => b.name);
+  const labelOf = (item) => (item === "measures" ? "Measures" : breakoutByName.get(item)?.label);
+  const modelSlots = () => Object.fromEntries(SLOTS.map((slot) => [slot, model.get(slot)]));
+  // Focus belongs to the breakout that colours the lines, so it goes when that changes.
+  const withFocus = (slots) =>
+    colouredBreakout(slots) === colouredBreakout(modelSlots()) ? slots : { ...slots, focus: [] };
+  const writeSlots = (slots) => {
+    if (SLOTS.some((slot) => slots[slot] !== model.get(slot))) set(withFocus(slots));
+  };
+  const assign = (slots, slot, item) =>
+    writeSlots(assignSlot(slots, slot, item, selected().length, breakoutNames));
+  // The number of measures decides the slots, so both go in one message.
+  const setMeasures = (measures) =>
+    set({ measures, ...withFocus(repairSlots(modelSlots(), measures.length, breakoutNames)) });
+  const toggleFocus = (value) => {
+    // Charts waiting for new sums may still offer values of the breakout that coloured them.
+    if (!breakoutByName.get(colouredBreakout(modelSlots()))?.values.includes(value)) return;
+    const focus = model.get("focus");
+    set({ focus: focus.includes(value) ? focus.filter((v) => v !== value) : [...focus, value] });
+  };
+
+  let openMenu = null; // the name of the popover that is open
+  // The settings card is built once; only the placement controls are rebuilt on each draw.
+  // `data-menu` marks a button that opens the popover; `data-key` lets focus survive a redraw.
+  const chevron = () =>
+    s("svg", { class: "cb-chevron", width: 10, height: 10, viewBox: "0 0 10 10" }, s("path", { d: "M2 3.5 5 6.5 8 3.5" }));
+  const opens = (name) => ({
+    type: "button",
+    "data-menu": name,
+    "data-key": `pick:${name}`,
+    "aria-expanded": openMenu === name,
+    onclick: () => toggleMenu(name),
+  });
+  const dropdown = (name, ...content) =>
+    h("button", { ...opens(name), class: "cb-select" }, h("span", {}, ...content), chevron());
+  const segmented = (options, onpick, key) => {
+    const buttons = options.map(([value, text]) =>
+      h("button", { type: "button", "data-value": value, "data-key": `${key}:${value}`, onclick: () => onpick(value) }, text),
+    );
+    return { node: h("span", { class: "cb-seg" }, ...buttons), buttons };
+  };
+  const press = ({ buttons }, value) => {
+    for (const button of buttons) button.setAttribute("aria-pressed", button.dataset.value === value);
+  };
+  // `also` returns further traits to set along with the ticked one.
+  const checkbox = (name, text, also = () => ({})) => {
+    const onchange = (e) => set({ [name]: e.target.checked, ...also(e.target.checked) });
+    const input = h("input", { type: "checkbox", onchange });
+    return [input, h("label", { class: "cb-check-label" }, input, text)];
+  };
+  const field = (label, ...controls) =>
+    h(
+      "div",
+      { class: "cb-field" },
+      h("div", { class: "cb-field-label" }, label),
+      h("div", { class: "cb-field-controls" }, ...controls),
+    );
+  const group = (...fields) => h("div", { class: "cb-group" }, ...fields);
+
+  const grains = Object.keys(spec.grains);
+  const grainSeg = segmented(
+    grains.map((option) => [option, GRAIN_WORDS[option]]),
+    (grain) => {
+      if (grain !== model.get("grain")) set({ grain, smooth_window: spec.grains[grain][0] });
+    },
+    "grain",
+  );
+  const measuresPick = dropdown("measures");
+  measuresPick.classList.add("cb-wide");
+  const smoothingPick = dropdown("smoothing");
+  const [smoothBox, smoothLabel] = checkbox("smooth", "Smooth");
+  const [shareBox, shareLabel] = checkbox("share", "Share of total");
+  const [sharedYBox, sharedYLabel] = checkbox("shared_y", "Shared y axis");
+  const [logBox, logLabel] = checkbox("log_scale", "Log scale", (on) => on && { include_zero: false });
+  const [zeroBox, zeroLabel] = checkbox("include_zero", "Include zero");
+
+  const measuresField = field("Measures", measuresPick);
+  const grainField = field("Grain", grainSeg.node);
+  grainField.hidden = grains.length < 2;
+  const row = (...groups) => h("div", { class: "cb-settings-row" }, ...groups);
+
+  const swapSlots = () => {
+    const { lines, rows, columns } = modelSlots();
+    writeSlots({ lines, rows: columns, columns: rows });
+  };
+  const swapButton = () =>
+    h(
+      "button",
+      { type: "button", class: "cb-swap", title: "Swap rows and columns", "data-key": "swap", onclick: swapSlots },
+      "⇄",
+    );
+
+  const squiggle = () =>
+    s(
+      "svg",
+      { class: "cb-squiggle", viewBox: "0 0 100 40", preserveAspectRatio: "none" },
+      ...[
+        "M4 14 C20 4 32 20 50 12 S80 6 96 10",
+        "M4 24 C22 16 34 30 52 22 S82 18 96 22",
+        "M4 34 C18 28 36 38 54 32 S80 28 96 33",
+      ].map((d) => s("path", { d })),
+    );
+
+  // The layout map: a small diagram of the grid whose three areas are the slots.
+  const placementRow = (slots) => {
+    const cell = (slot, ...extra) => {
+      const item = slots[slot];
+      const text = item
+        ? [
+            h("span", { class: "cb-cell-name" }, SLOT_NAMES[slot]),
+            h("span", { class: "cb-cell-dot" }, "·"),
+            h("span", {}, labelOf(item)),
+          ]
+        : [h("span", { class: "cb-cell-name" }, `+ ${SLOT_NAMES[slot]}`)];
+      return h(
+        "button",
+        {
+          ...opens(slot),
+          class: `cb-cell cb-cell-${slot}${item ? " cb-filled" : ""}`,
+          ...(item && { title: `${SLOT_NAMES[slot]}: ${labelOf(item)}` }),
+        },
+        ...extra,
+        h("span", { class: "cb-cell-text" }, ...text),
+      );
+    };
+    const map = h("div", { class: "cb-map" }, swapButton(), cell("columns"), cell("rows"), cell("lines", squiggle()));
+    return [row(group(measuresField, grainField), h("div", { class: "cb-group cb-map-group" }, map))];
+  };
+
+  const placement = h("div");
+  const settings = h(
+    "div",
+    { class: "cb-settings" },
+    placement,
+    h(
+      "div",
+      { class: "cb-options" },
+      h("span", { class: "cb-field-label" }, "Options"),
+      smoothLabel,
+      smoothingPick,
+      shareLabel,
+      sharedYLabel,
+      logLabel,
+      zeroLabel,
+    ),
+  );
+
+  const title = h("h3", { class: "cb-title" });
+  const subtitle = h("div", { class: "cb-sub" });
+  const settingsToggle = h("button", {
+    type: "button",
+    class: "cb-toggle",
+    onclick: () => set({ show_settings: !model.get("show_settings") }),
+  });
+  const headtext = h("div", { class: "cb-headtext" }, title, subtitle);
+  const chips = h("div", { class: "cb-chips" });
+  const keys = h("div", { class: "cb-keys" });
+  const legend = h("div", { class: "cb-legend" }, chips, keys);
+  const grid = h("div", { class: "cb-grid" });
+
+  // The time range slider: a track with a sparkline, the selected band and two handles.
+  const spark = s("path", { class: "cb-spark" });
+  const band = h("div", { class: "cb-band" });
+  const handle = (label) =>
+    h("div", { class: "cb-handle", role: "slider", tabindex: 0, "aria-label": label });
+  const startHandle = handle("Start");
+  const endHandle = handle("End");
+  const track = h(
+    "div",
+    { class: "cb-track" },
+    s("svg", { viewBox: "0 0 1000 100", preserveAspectRatio: "none" }, spark),
+    band,
+    startHandle,
+    endHandle,
+  );
+  const startLabel = h("span");
+  const endLabel = h("span");
+  const rangeLabels = h("div", { class: "cb-range-labels" }, startLabel, endLabel);
+  const reset = h("button", { type: "button", class: "cb-reset", onclick: () => set({ date_range: [] }) }, "Reset");
+  const range = h(
+    "div",
+    { class: "cb-range" },
+    h("div", { class: "cb-range-row" }, track, h("div", { class: "cb-reset-slot" }, reset)),
+    rangeLabels,
+  );
+
+  const menu = h("div", { class: "cb-menu" });
+  const tip = h("div", { class: "cb-tip" });
+  // The legend and the slider stay out of sight until there are sums to draw them from.
+  menu.hidden = tip.hidden = legend.hidden = range.hidden = true;
+
+  const root = h(
+    "div",
+    { class: "cb" },
+    h("div", { class: "cb-head" }, headtext, settingsToggle),
+    settings,
+    legend,
+    grid,
+    range,
+    menu,
+    tip,
+  );
+  el.append(root);
+
+  // Menu and tooltip need a solid background matching the page: the nearest ancestor that has one.
+  let background = "#fff";
+  for (let node = el; node; node = node.parentNode ?? node.host) {
+    if (node.nodeType !== Node.ELEMENT_NODE) continue;
+    const color = getComputedStyle(node).backgroundColor;
+    if (color && color !== "transparent" && color !== "rgba(0, 0, 0, 0)") {
+      background = color;
+      break;
+    }
+  }
+  root.style.setProperty("--cb-bg", background);
+
+  // ------------------------------------------------------------ popover menu
+
+  // A single-choice row: picking it closes the menu.
+  const choice = (text, current, pick, note) =>
+    h(
+      "button",
+      {
+        type: "button",
+        class: "cb-item",
+        onclick: () => {
+          closeMenu();
+          if (!current) pick();
+        },
+      },
+      h("span", { class: "cb-check" }, current ? "✓" : ""),
+      text,
+      ...(note ? [h("span", { class: "cb-muted" }, note)] : []),
+    );
+
+  const tickMeasure = (name, input) => {
+    const list = selected();
+    if (input.checked) setMeasures([...list, name]);
+    else if (list.length > 1) setMeasures(list.filter((n) => n !== name));
+    else input.checked = true;
+  };
+
+  const measureRows = () => {
+    const list = selected();
+    const rows = [];
+    let captioned = false;
+    for (const measure of spec.measures) {
+      if (!measure.is_metric && !captioned) {
+        captioned = true;
+        rows.push(h("hr"), h("div", { class: "cb-caption cb-muted" }, "Formula parts"));
+      }
+      const input = h("input", {
+        type: "checkbox",
+        "data-key": `measure:${measure.name}`,
+        onchange: (e) => tickMeasure(measure.name, e.target),
+      });
+      input.checked = list.includes(measure.name);
+      const text = h("span", {}, measure.label);
+      const row = h("div", { class: "cb-item" }, h("label", {}, input, text));
+      if (!isAdditive(measure)) {
+        const formula = measure.formula
+          .replaceAll("/", "÷")
+          .replaceAll("*", "×")
+          .replace(/\b[A-Za-z_]\w*/g, (column) => partFor(column)?.label ?? column);
+        text.append(h("span", { class: "cb-hint cb-muted" }, `= ${formula}`));
+        const missing = measure.components
+          .map((column) => partFor(column)?.name)
+          .filter((name) => name && !list.includes(name));
+        if (missing.length) {
+          const addParts = () => {
+            const next = list.includes(measure.name) ? [...list] : [...list, measure.name];
+            next.splice(next.indexOf(measure.name) + 1, 0, ...missing);
+            setMeasures(next);
+          };
+          row.append(
+            h("button", { type: "button", class: "cb-parts", "data-key": `parts:${measure.name}`, onclick: addParts }, "+ parts"),
+          );
+        }
+      }
+      rows.push(row);
+    }
+    return rows;
+  };
+
+  // What can go in one slot.
+  const slotRows = (slot) => {
+    const slots = modelSlots();
+    const current = slots[slot];
+    const pick = (item) => () => assign(slots, slot, item);
+    const rows = [];
+    if (current !== "measures") rows.push(choice("None", !current, pick("")));
+    if (slot !== "lines" && selected().length > 1) {
+      rows.push(choice("Measures", current === "measures", pick("measures")));
+    }
+    // With two breakouts in the other slots, only those already placed can come here.
+    const full = SLOTS.filter((other) => other !== slot && isBreakout(slots[other])).length >= 2;
+    let omitted = false;
+    for (const { name, label } of spec.breakouts) {
+      if (full && !SLOTS.some((other) => slots[other] === name)) {
+        omitted = true;
+        continue;
+      }
+      const elsewhere = SLOTS.find((other) => other !== slot && slots[other] === name);
+      rows.push(choice(label, current === name, pick(name), elsewhere && `in ${SLOT_NAMES[elsewhere]}`));
+    }
+    if (omitted) rows.push(h("div", { class: "cb-caption cb-muted" }, "Two breakouts at most"));
+    return rows;
+  };
+
+  const smoothingRows = () => {
+    const grain = model.get("grain");
+    const current = `${model.get("smooth_method")}:${model.get("smooth_window")}`;
+    const options = ["rolling", "ewm"].flatMap((method) => spec.grains[grain].map((n) => `${method}:${n}`));
+    if (!options.includes(current)) options.push(current);
+    return options.map((value) => {
+      const [method, periods] = value.split(":");
+      return choice(smoothingText(method, periods, grain), value === current, () =>
+        set({ smooth_method: method, smooth_window: Number(periods) }),
+      );
+    });
+  };
+
+  const menuRows = {
+    measures: measureRows,
+    smoothing: smoothingRows,
+    lines: () => slotRows("lines"),
+    rows: () => slotRows("rows"),
+    columns: () => slotRows("columns"),
+  };
+
+  const focusedKey = () => root.getRootNode().activeElement?.dataset?.key;
+  const restoreFocus = (key) => {
+    if (key) root.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  };
+
+  const renderMenu = () => {
+    // A menu whose button has disappeared closes with it.
+    let button = openMenu && root.querySelector(`[data-menu="${openMenu}"]`);
+    if (!button || button.closest("[hidden]")) openMenu = button = null;
+    for (const node of root.querySelectorAll("[data-menu]")) {
+      node.setAttribute("aria-expanded", node.dataset.menu === openMenu);
+    }
+    menu.hidden = !openMenu;
+    if (!openMenu) return;
+    // Re-rendering must keep the scroll position.
+    const scroll = menu.scrollTop;
+    menu.replaceChildren(...menuRows[openMenu]());
+    menu.scrollTop = scroll;
+
+    const anchor = button.getBoundingClientRect();
+    const box = root.getBoundingClientRect();
+    menu.style.minWidth = `${anchor.width}px`;
+    menu.style.left = `${anchor.left - box.left}px`;
+    menu.style.top = `${anchor.bottom - box.top + 4}px`;
+  };
+
+  const closeMenu = () => {
+    openMenu = null;
+    renderMenu();
+  };
+  const toggleMenu = (name) => {
+    openMenu = openMenu === name ? null : name;
+    menu.replaceChildren();
+    renderMenu();
+  };
+  const onKeyDown = (e) => {
+    if (openMenu && e.key === "Escape") closeMenu();
+  };
+  const onPointerDown = (e) => {
+    if (!openMenu) return;
+    const path = e.composedPath();
+    if (!path.includes(menu) && !path.some((node) => node.dataset?.menu === openMenu)) closeMenu();
+  };
+  document.addEventListener("keydown", onKeyDown);
+  document.addEventListener("pointerdown", onPointerDown);
+
+  // ------------------------------------------------------------ time range
+
+  let dragged = null; // [from, to] while dragging; the model is written on release
+  let frame = 0;
+
+  const allDates = () => model.get("_data").grains[model.get("grain")].dates;
+  const currentRange = () => dragged ?? selection(allDates(), model.get("date_range"));
+  const writeRange = ([from, to]) => {
+    const dates = allDates();
+    const everything = from === 0 && to === dates.length - 1;
+    set({ date_range: everything ? [] : [dates[from], dates[to]] });
+  };
+  // Keeps the handles in order, at least 2 periods apart, and inside the data.
+  const moveRange = (kind, [from, to], steps) => {
+    const last = allDates().length - 1;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    if (kind === "start") return [clamp(from + steps, 0, to - 1), to];
+    if (kind === "end") return [from, clamp(to + steps, from + 1, last)];
+    const shift = clamp(steps, -from, last - to);
+    return [from + shift, to + shift];
+  };
+
+  for (const [node, kind] of [[startHandle, "start"], [endHandle, "end"], [band, "band"]]) {
+    let origin = null;
+    node.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || allDates().length < 2) return;
+      e.preventDefault();
+      node.setPointerCapture(e.pointerId);
+      origin = { x: e.clientX, range: currentRange() };
+    });
+    node.addEventListener("pointermove", (e) => {
+      if (!origin) return;
+      // The handles' own width (10px each) is not part of the time scale.
+      const periodWidth = (track.clientWidth - 20) / (allDates().length - 1);
+      dragged = moveRange(kind, origin.range, Math.round((e.clientX - origin.x) / periodWidth));
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        draw();
+      });
+    });
+    const release = () => {
+      origin = null;
+      if (!dragged) return;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      const result = dragged;
+      dragged = null;
+      writeRange(result);
+      schedule();
+    };
+    node.addEventListener("pointerup", release);
+    node.addEventListener("lostpointercapture", release);
+    if (kind === "band") continue;
+    node.addEventListener("keydown", (e) => {
+      const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+      if (!step || allDates().length < 2) return;
+      e.preventDefault();
+      writeRange(moveRange(kind, currentRange(), step));
+    });
+  }
+
+  // ------------------------------------------------------------ redraw
+
+  const drawTitle = ({ placed, measures }) => {
+    const by = placed.map((b) => b.label.toLowerCase()).join(" and ");
+    const automatic = listLabel(measures) + (by ? ` by ${by}` : "");
+    title.textContent = model.get("title") || automatic;
+    subtitle.textContent = model.get("subtitle");
+    subtitle.hidden = !model.get("subtitle");
+  };
+
+  const drawToggle = () => {
+    const open = model.get("show_settings");
+    settingsToggle.textContent = open ? "Settings ⌃" : "Settings ⌄";
+    settingsToggle.setAttribute("aria-expanded", open);
+    settings.hidden = !open;
+  };
+
+  const drawSettings = (view) => {
+    const { slots, measures } = view;
+    measuresPick.firstChild.textContent = listLabel(measures);
+    press(grainSeg, model.get("grain"));
+
+    placement.replaceChildren(...placementRow(slots));
+
+    smoothBox.checked = model.get("smooth");
+    smoothingPick.hidden = !model.get("smooth");
+    smoothingPick.firstChild.textContent = smoothingText(
+      model.get("smooth_method"),
+      model.get("smooth_window"),
+      model.get("grain"),
+    );
+    shareLabel.hidden = !view.canShare || !measures.some((m) => m.additive);
+    shareBox.checked = model.get("share");
+    sharedYLabel.hidden = !view.faceted;
+    sharedYBox.checked = model.get("shared_y");
+    logBox.checked = model.get("log_scale");
+    zeroLabel.hidden = logBox.checked;
+    zeroBox.checked = model.get("include_zero");
+  };
+
+  const drawLegend = ({ coloured, focus, panels }) => {
+    chips.hidden = !coloured;
+    if (coloured) {
+      const buttons = coloured.values.map((value, i) =>
+        h(
+          "button",
+          {
+            type: "button",
+            class: "cb-chip",
+            "aria-pressed": focus.includes(value),
+            style: `--cb-chip: ${PALETTE[i] ?? GRAY}`,
+            onclick: () => toggleFocus(value),
+          },
+          h("span", { class: "cb-swatch" }),
+          value,
+        ),
+      );
+      const clear = h("button", { type: "button", class: "cb-clear", onclick: () => set({ focus: [] }) }, "Clear");
+      chips.replaceChildren(h("span", {}, "Focus:"), ...buttons, ...(focus.length ? [clear] : []));
+    }
+
+    // Line-style keys, only for the kinds of line that are drawn.
+    const drawn = (test) => panels.some((panel) => panel.lines.some(test));
+    const key = (attrs, text) =>
+      h(
+        "span",
+        { class: "cb-key" },
+        s("svg", { width: 22, height: 8 }, s("line", { x1: 0, x2: 22, y1: 4, y2: 4, ...attrs })),
+        text,
+      );
+    const entries = [];
+    if (drawn((line) => line.colored && line.smoothed?.some((v) => v != null))) {
+      const method = model.get("smooth_method");
+      const text = smoothingText(method, model.get("smooth_window"), model.get("grain"), "rolling average");
+      entries.push(key({ class: "cb-smoothed", style: "stroke: currentColor" }, text));
+    }
+    if (drawn((line) => line.reference)) entries.push(key({ class: "cb-total-key" }, "Total"));
+    keys.replaceChildren(...entries);
+    legend.hidden = !coloured && !entries.length;
+  };
+
+  const drawRange = ({ allDates: dates, sparkline: total, measures }) => {
+    range.hidden = dates.length < 2 || !measures.length;
+    if (range.hidden) return;
+    const [from, to] = currentRange();
+    const last = dates.length - 1;
+
+    const present = total.filter((v) => v != null);
+    const lo = Math.min(...present);
+    const spread = Math.max(...present) - lo || 1;
+    let d = "";
+    let pen = "M";
+    total.forEach((v, i) => {
+      if (v == null) {
+        pen = "M";
+        return;
+      }
+      d += `${pen}${((i / last) * 1000).toFixed(1)},${(90 - ((v - lo) / spread) * 80).toFixed(1)}`;
+      pen = "L";
+    });
+    spark.setAttribute("d", d);
+
+    // Positions run between the two handle widths, so the handles never overlap.
+    const inner = (fraction) => `(100% - 20px) * ${fraction}`;
+    startHandle.style.left = `calc(${inner(from / last)})`;
+    endHandle.style.left = `calc(10px + ${inner(to / last)})`;
+    band.style.left = `calc(10px + ${inner(from / last)})`;
+    band.style.width = `calc(${inner((to - from) / last)})`;
+
+    const label = (i) => formatDate(dates[i], model.get("grain")).replace("Week", "week");
+    for (const [node, text, i] of [[startHandle, startLabel, from], [endHandle, endLabel, to]]) {
+      text.textContent = label(i);
+      node.setAttribute("aria-valuetext", label(i));
+      node.setAttribute("aria-valuemin", 0);
+      node.setAttribute("aria-valuemax", last);
+      node.setAttribute("aria-valuenow", i);
+    }
+    reset.style.visibility = from === 0 && to === last ? "hidden" : "visible";
+    placeRangeLabels(from / last, to / last);
+  };
+
+  // Each label sits centred under its handle, inside the track's width; close labels merge into one.
+  const placeRangeLabels = (start, end) => {
+    const width = track.offsetWidth;
+    const scale = track.clientWidth - 20;
+    // Handle centres: the track's 1px border, then half a 10px handle.
+    const startCentre = 6 + scale * start;
+    const endCentre = 16 + scale * end;
+    const place = (node, centre) => {
+      const left = Math.max(0, Math.min(width - node.offsetWidth, centre - node.offsetWidth / 2));
+      node.style.left = `${left}px`;
+      return left;
+    };
+    endLabel.hidden = false;
+    const startLeft = place(startLabel, startCentre);
+    const endLeft = place(endLabel, endCentre);
+    if (endLeft - (startLeft + startLabel.offsetWidth) >= 8) return;
+    startLabel.textContent += ` – ${endLabel.textContent}`;
+    endLabel.hidden = true;
+    place(startLabel, (startCentre + endCentre) / 2);
+  };
+
+  const drawGrid = (view) => {
+    const { panels, columns } = view;
+    const rows = panels.length / columns;
+    const height = rows > 1 ? 190 : columns > 1 ? 250 : 340;
+    const available = grid.clientWidth || 800;
+    const width = Math.max(180, Math.floor((available - 16 * (columns - 1)) / columns));
+    // One left margin for every panel, so that plots line up.
+    const longest = Math.max(0, ...panels.flatMap((p) => p.ticks.map(([, text]) => text.length)));
+    const left = 12 + longest * 7;
+    const times = view.dates.map((iso) => Date.parse(iso));
+    const grain = model.get("grain");
+    const smoothedHeading = model.get("smooth")
+      ? smoothingText(model.get("smooth_method"), model.get("smooth_window"), grain, "avg")
+      : null;
+
+    const drawn = [];
+    const markAll = (i) => drawn.forEach((d) => d.mark(i));
+    grid.style.gridTemplateColumns = `repeat(${columns}, ${width}px)`;
+    tip.hidden = true;
+
+    // The text for a row or column key: a measure, or a breakout value (in its colour if it has one).
+    const keyName = ({ measure, breakout, value }) => {
+      if (measure) {
+        const name = [measure.label + (measure.shared ? " · share of total" : "")];
+        if (model.get("share") && view.canShare && !measure.additive) {
+          name.push(h("span", { class: "cb-muted" }, " · no share"));
+        }
+        return name;
+      }
+      if (breakout !== view.coloured) return [value];
+      const muted = view.focus.length && !view.focus.includes(value);
+      const color = muted ? "var(--cb-muted)" : (PALETTE[breakout.values.indexOf(value)] ?? GRAY);
+      return [h("span", { style: `color: ${color}` }, value)];
+    };
+    // With rows and columns both in use, rows are named once, in a heading across the grid.
+    const { slots } = view;
+    const rowHeads = Boolean(slots.rows && slots.columns);
+    const panelTitle = ({ rowKey, columnKey }) => {
+      if (slots.columns) return keyName(columnKey);
+      return slots.rows ? keyName(rowKey) : null;
+    };
+
+    const cards = panels.flatMap((panel, n) => {
+      const plot = drawPanel(panel, {
+        times,
+        width,
+        height,
+        left,
+        showX: n >= panels.length - columns,
+        noName: !view.placed.length,
+        toggleFocus,
+      });
+      drawn.push(plot);
+      plot.svg.addEventListener("pointermove", (e) => {
+        const i = plot.indexAt(e.clientX - plot.svg.getBoundingClientRect().left);
+        markAll(i);
+        const date = formatDate(view.dates[i], grain, true);
+        tip.replaceChildren(...tooltipContent(panel, date, i, smoothedHeading));
+        tip.hidden = false;
+        const box = root.getBoundingClientRect();
+        let x = e.clientX - box.left + 14;
+        if (x + tip.offsetWidth > box.width) x -= tip.offsetWidth + 28;
+        tip.style.left = `${Math.max(0, x)}px`;
+        tip.style.top = `${e.clientY - box.top + 14}px`;
+      });
+      plot.svg.addEventListener("pointerleave", () => {
+        markAll(null);
+        tip.hidden = true;
+      });
+      const heading = panelTitle(panel);
+      const card = h("div", { class: "cb-panel" });
+      if (heading) card.append(h("div", { class: "cb-panel-title" }, ...heading));
+      card.append(plot.svg);
+      if (!rowHeads || n % columns) return [card];
+      return [h("div", { class: "cb-rowhead" }, ...keyName(panel.rowKey)), card];
+    });
+    grid.replaceChildren(...cards);
+  };
+
+  const draw = () => {
+    const data = model.get("_data");
+    const state = Object.fromEntries(traits.map((name) => [name, model.get(name)]));
+    // While the sums for a new cut are on their way, only the settings change; the rest is dimmed.
+    const ready = isReady(data, spec, state);
+    const focusKey = focusedKey();
+    drawToggle();
+    if (ready) {
+      const view = buildView(spec, data, state, currentRange());
+      drawTitle(view);
+      drawSettings(view);
+      drawLegend(view);
+      drawGrid(view);
+      drawRange(view);
+    } else {
+      drawSettings(layoutOf(spec, state));
+    }
+    for (const node of [headtext, legend, grid, range]) node.classList.toggle("cb-waiting", !ready);
+    renderMenu();
+    restoreFocus(focusKey);
+  };
+
+  // One redraw per batch of trait changes.
+  let pending = false;
+  const schedule = () => {
+    if (pending) return;
+    pending = true;
+    queueMicrotask(() => {
+      pending = false;
+      draw();
+    });
+  };
+  const changes = ["_data", ...traits].map((name) => `change:${name}`);
+  for (const change of changes) model.on(change, schedule);
+
+  let drawnWidth = 0;
+  const observer = new ResizeObserver(() => {
+    root.classList.toggle("cb-narrow", root.clientWidth < 520);
+    if (grid.clientWidth === drawnWidth) return;
+    drawnWidth = grid.clientWidth;
+    draw();
+  });
+  observer.observe(root);
+  draw();
+
+  return () => {
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    document.removeEventListener("keydown", onKeyDown);
+    document.removeEventListener("pointerdown", onPointerDown);
+    for (const change of changes) model.off(change, schedule);
+  };
+}
+
+export { evaluate, smooth, niceTicks, logTicks, deoverlap, selection, repairSlots, assignSlot, isReady, buildView };
+export default { render };

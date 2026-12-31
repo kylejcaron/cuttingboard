@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import {
+  assignSlot,
+  buildView,
+  deoverlap,
+  evaluate,
+  isReady,
+  logTicks,
+  niceTicks,
+  repairSlots,
+  selection,
+  smooth,
+} from "../src/cuttingboard/static/widget.js";
+
+const slots = (lines, rows, columns) => ({ lines, rows, columns });
+
+test("a tree is calculated per date, with gaps for missing parts and division by zero", () => {
+  const rows = [
+    [["/", "a", "b"], { a: [1, null, 1], b: [2, 2, 0] }, [0.5, null, null]],
+    [["*", ["-", "a", "b"], 100], { a: [3, 5], b: [1, null] }, [200, null]],
+    [["+", ["-", 0, "a"], 1.5], { a: [1, -2] }, [0.5, 3.5]],
+    ["a", { a: [4, null] }, [4, null]],
+  ];
+  for (const [tree, columns, expected] of rows) assert.deepEqual(evaluate(tree, columns), expected);
+});
+
+test("smoothing", () => {
+  const rows = [
+    ["rolling", 2, [1, 3, null, 5, 7], [null, 2, null, null, 6]],
+    ["ewm", 3, [2, 4, null, 8], [2, 3, null, 5.5]],
+  ];
+  for (const [method, window, values, expected] of rows) assert.deepEqual(smooth(values, method, window), expected);
+});
+
+test("ticks, label spacing and the selected periods", () => {
+  assert.deepEqual(niceTicks(0, 100), [0, 50, 100]);
+  assert.deepEqual(logTicks(1, 50), [1, 2, 5, 10, 20, 50]);
+  assert.deepEqual(logTicks(1, 100), [1, 10, 100]);
+  assert.deepEqual(deoverlap([100, 98, 20], 105), [105, 90, 20]);
+  const dates = ["2026-06-01", "2026-06-02", "2026-06-03", "2026-06-04"];
+  assert.deepEqual(selection(dates, ["2026-06-02", "2026-06-03"]), [1, 2]);
+  assert.deepEqual(selection(dates, ["2026-06-04", "2026-06-04"]), [0, 3]);
+});
+
+test("every slot case repairs to the layout Python accepts", () => {
+  const cases = JSON.parse(readFileSync(new URL("slot_cases.json", import.meta.url)));
+  const names = ["platform", "market", "channel"];
+  for (const { measures, slots: given, repaired } of cases) {
+    assert.deepEqual(repairSlots(given, measures, names), repaired, JSON.stringify({ measures, given }));
+  }
+});
+
+test("a pick swaps, moves or drops what no longer fits", () => {
+  const names = ["platform", "market", "channel"];
+  const rows = [
+    // [slots before, slot, item, measure count, slots after]
+    [slots("platform", "market", ""), "lines", "market", 1, slots("market", "platform", "")],
+    [slots("", "platform", "measures"), "columns", "market", 2, slots("market", "platform", "measures")],
+    [slots("platform", "market", ""), "columns", "channel", 1, slots("platform", "market", "")],
+    [slots("", "measures", ""), "lines", "platform", 1, slots("platform", "", "")],
+  ];
+  for (const [before, slot, item, count, after] of rows) {
+    assert.deepEqual(assignSlot(before, slot, item, count, names), after);
+  }
+});
+
+const measure = (name, tree, components) => ({
+  name,
+  label: name,
+  formula: null,
+  tree,
+  components,
+  format: "number",
+  is_metric: true,
+});
+
+const spec = {
+  measures: [
+    measure("orders", "orders", ["orders"]),
+    measure("rate", ["/", "orders", "sessions"], ["orders", "sessions"]),
+  ],
+  breakouts: [
+    { name: "platform", label: "Platform", values: ["ios", "android"] },
+    { name: "market", label: "Market", values: ["US", "CA"] },
+  ],
+  grains: { day: [7, 28] },
+  dates: ["2026-06-01", "2026-06-02"],
+};
+
+const series = (key, orders, sessions) => ({ key, values: { orders, sessions } });
+
+const data = {
+  by: ["platform", "market"],
+  columns: ["orders", "sessions"],
+  grains: {
+    day: {
+      dates: ["2026-06-01", "2026-06-02"],
+      series: [
+        series([null, null], [12, 16], [50, 80]),
+        series(["ios", null], [4, 6], [20, 30]),
+        series(["android", null], [8, 10], [30, 50]),
+        series([null, "US"], [4, 8], [20, 40]),
+        series([null, "CA"], [8, 8], [30, 40]),
+        series(["ios", "US"], [1, 2], [10, 10]),
+        series(["ios", "CA"], [3, 4], [10, 20]),
+        series(["android", "US"], [3, 6], [10, 30]),
+        series(["android", "CA"], [5, 4], [20, 20]),
+      ],
+    },
+  },
+};
+
+const state = {
+  measures: ["orders", "rate"],
+  ...slots("platform", "market", "measures"),
+  grain: "day",
+  smooth: false,
+  smooth_method: "rolling",
+  smooth_window: 7,
+  share: true,
+  shared_y: true,
+  log_scale: false,
+  include_zero: false,
+  focus: ["ios"],
+};
+
+test("a view of two breakouts: shares, a ratio's total, focus and the shared axis", () => {
+  const { panels } = buildView(spec, data, state, [0, 1]);
+  const drawn = panels.map((panel) => panel.lines.map((line) => [line.name, line.values, Boolean(line.colored)]));
+  assert.deepEqual(drawn, [
+    // US orders, as shares of US; the unfocused line is gray and underneath
+    [["android", [0.75, 0.75], false], ["ios", [0.25, 0.25], true]],
+    // US rate: a ratio is not shared, and has its own total
+    [["Total", [0.2, 0.2], false], ["android", [0.3, 0.2], false], ["ios", [0.1, 0.2], true]],
+    [["android", [0.625, 0.5], false], ["ios", [0.375, 0.5], true]],
+    [["Total", [8 / 30, 0.2], false], ["android", [0.25, 0.2], false], ["ios", [0.3, 0.2], true]],
+  ]);
+  const [usOrders, , caOrders] = panels;
+  assert.deepEqual(caOrders.domain, usOrders.domain);
+  assert.ok(usOrders.domain[0] < 0.25 && usOrders.domain[1] > 0.75);
+});
+
+test("values containing a separator stay separate lines", () => {
+  const odd = {
+    ...spec,
+    breakouts: [
+      { name: "x", label: "X", values: ["a|b", "a"] },
+      { name: "y", label: "Y", values: ["c", "b|c"] },
+    ],
+  };
+  const sums = {
+    by: ["x", "y"],
+    columns: ["orders"],
+    grains: {
+      day: {
+        dates: data.grains.day.dates,
+        series: [
+          { key: ["a|b", "c"], values: { orders: [1, 2] } },
+          { key: ["a", "b|c"], values: { orders: [3, 4] } },
+        ],
+      },
+    },
+  };
+  const view = buildView(odd, sums, { ...state, measures: ["orders"], ...slots("x", "y", ""), share: false, focus: [] }, [0, 1]);
+  assert.deepEqual(
+    view.panels.map((panel) => panel.lines.map((line) => [line.name, line.values])),
+    [[["a|b", [1, 2]]], [["a", [3, 4]]]],
+  );
+});
+
+test("data is ready only for the placed breakouts and the ticked measures' columns", () => {
+  const byPlatform = { by: ["platform"], columns: ["orders"] };
+  const rows = [
+    [byPlatform, ["orders"], slots("platform", "", ""), true],
+    [byPlatform, ["orders"], slots("platform", "market", ""), false],
+    [byPlatform, ["orders"], slots("", "", ""), false],
+    [byPlatform, ["orders"], slots("market", "", ""), false],
+    [byPlatform, ["rate"], slots("platform", "", ""), false],
+    [{ by: ["platform", "market"], columns: ["orders"] }, ["orders"], slots("market", "platform", ""), true],
+  ];
+  for (const [sent, measures, placed, expected] of rows) {
+    assert.equal(isReady(sent, spec, { measures, ...placed }), expected, JSON.stringify({ sent, measures, placed }));
+  }
+});
