@@ -130,6 +130,8 @@ Each setting is an argument of `CuttingBoard` and an attribute with the same nam
 | `subtitle` | `""` | Text. |
 | `show_settings` | `True` | Whether the settings card starts open. |
 
+When you assign a setting later, `measures` and `focus` take a list, even for one value, and `date_range` takes a list of two `YYYY-MM-DD` texts.
+
 How they fit together:
 
 - `lines`, `rows` and `columns` hold at most two breakouts, each in one place.
@@ -168,8 +170,8 @@ A date with no rows at all is a gap only on a usual weekday: one with rows in at
 The table's own dates decide which grains you can pick:
 
 - **Daily table:** `day`, plus `week` and `month` where it has at least two whole ones. A week or month cut short at either end is not drawn at that grain.
-- **Weekly table** (all dates a whole number of weeks apart): its own dates only.
 - **Monthly table** (at least two dates, at most one in any calendar month): `month` only.
+- **Weekly table** (not monthly, and all dates a whole number of weeks apart): its own dates only.
 
 A week or month is drawn if any of its days is in `date_range`.
 
