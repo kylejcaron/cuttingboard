@@ -126,7 +126,7 @@ Each setting is an argument of `CuttingBoard` and an attribute with the same nam
 | `rows` | `""` | A breakout or `"measures"`. |
 | `columns` | `""` | A breakout or `"measures"`. |
 | `grain` | the table's own | `"day"`, `"week"` or `"month"`. |
-| `smooth` | `False` | `True` adds a dashed rolling mean. |
+| `smooth` | `False` | `True` adds a dashed rolling mean, or the mean named by `smooth_method`. |
 | `smooth_method` | `"rolling"` | `"rolling"` or `"ewm"` (exponentially weighted mean). |
 | `smooth_window` | 7 days, 4 weeks or 3 months | A whole number of periods, 2 or more. |
 | `share` | `False` | `True` draws each line as a share of the total. |

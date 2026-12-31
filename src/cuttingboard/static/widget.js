@@ -239,7 +239,7 @@ function formatDate(iso, grain = "day", weekday = false) {
   return weekday ? `${DAYS[d.getUTCDay()]} ${text}` : text;
 }
 
-// An EWM is always named; `mean` names the plain one where no "Rolling mean" stands beside it.
+// `mean` names the plain method where no "Rolling mean" tick stands beside it.
 function smoothingText(method, periods, grain, mean = "") {
   return `${periods}-${grain} ${method === "ewm" ? "EWM" : mean}`.trimEnd();
 }
@@ -1144,11 +1144,9 @@ function render({ model, el }) {
 
     smoothBox.checked = model.get("smooth");
     smoothingPick.hidden = !model.get("smooth");
-    smoothingPick.firstChild.textContent = smoothingText(
-      model.get("smooth_method"),
-      model.get("smooth_window"),
-      model.get("grain"),
-    );
+    // The tick names the method, so the button beside it only gives the window.
+    smoothLabel.lastChild.data = model.get("smooth_method") === "ewm" ? "EWM" : "Rolling mean";
+    smoothingPick.firstChild.textContent = `${model.get("smooth_window")}-${model.get("grain")}`;
     shareLabel.hidden = !view.canShare || !measures.some((m) => m.additive);
     shareBox.checked = model.get("share");
     sharedYLabel.hidden = !view.faceted;
