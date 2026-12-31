@@ -186,7 +186,7 @@ overlaps the periods drawn at the table's own grain.
 
 Two settings can stop fitting when the table is filtered or refreshed above the widget, which is
 ordinary in marimo. For these the constructor warns and falls back instead of raising: a grain the
-table is too short for becomes the table's own grain, and a date range that overlaps none of them
+table is too short for becomes the table's own grain, and a date range that overlaps none of its periods
 becomes all dates. What reads back is what is drawn. `focus` still raises, because the owner asked to
 "validate focus"; whether it should also fall back is put to them.
 
