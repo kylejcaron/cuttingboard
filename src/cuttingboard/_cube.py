@@ -44,9 +44,9 @@ class _Grain(NamedTuple):
     """One grain on offer: its periods, and the period each date of the table falls in."""
 
     labels: Mapping[date, str | None]
-    """Date to the first day of its period; None leaves the date out."""
+    """Date to its period: its first day (a weekly table: the date). None leaves it out."""
     periods: dict[str, str]
-    """First to last day of every period drawn, in order, with or without rows."""
+    """Period to its last day (itself in a weekly table), in order, with or without rows."""
 
 
 def _months_apart(first: date, last: date) -> int:
@@ -116,7 +116,8 @@ class Cube:
     grains
         The grains on offer, finest first.
     dates
-        The first and last date of the table.
+        The first and last day covered at the table's own grain: whole months for a
+        monthly table, else its first and last date.
     """
 
     def __init__(
@@ -171,7 +172,8 @@ class Cube:
         grains = _grains(distinct)
         self.grains = list(grains)
         self._periods = {grain: found.periods for grain, found in grains.items()}
-        self.dates = [distinct[0].isoformat(), distinct[-1].isoformat()]
+        own = self._periods[self.grains[0]]
+        self.dates = [next(iter(own)), next(reversed(own.values()))]
 
         text = [
             nw.new_series(
@@ -239,7 +241,8 @@ class Cube:
         -------
         dict
             ``{by, columns, grains}``, where each grain holds the first and last day of
-            its periods as ``dates`` and ``ends``, and one
+            its periods as ``dates`` and ``ends``
+            (both the table's own dates for a weekly table), and one
             series of values per combination of the `by` breakouts and their totals.
             None in a key means summed over that breakout; None as a value is a gap.
         """

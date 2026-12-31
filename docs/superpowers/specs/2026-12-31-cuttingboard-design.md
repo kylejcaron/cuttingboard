@@ -127,7 +127,7 @@ Two private synced traits carry data to the browser; everything else synced is a
 _spec  {measures: [{name, label, formula, tree, components, format, is_metric}],
         breakouts: [{name, label, values}],
         grains: {day: [7, 28], week: [4, 13], month: [3, 12]},   # on offer, with smoothing windows
-        dates: ["2025-07-01", "2026-06-30"]}   # first and last date in the table
+        dates: ["2025-07-01", "2026-06-30"]}   # first and last day drawn at the table's grain (whole months if monthly)
 
 _data  {by: ["platform", "market"],            # placed breakouts, in _spec order
         columns: ["orders", "sessions"],       # columns the ticked measures use

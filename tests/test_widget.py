@@ -186,6 +186,15 @@ def test_a_date_range_that_overlaps_in_part_is_kept():
     assert board.date_range == ["2026-05-01", "2026-06-03"]
 
 
+def test_a_date_range_inside_the_last_month_of_a_monthly_table_is_kept():
+    table = pl.DataFrame({"date": [date(2026, 5, 1), date(2026, 6, 1)], "orders": [1, 2]})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        board = CuttingBoard(table, metrics="orders", date_range=["2026-06-10", "2026-06-20"])
+    assert board.date_range == ["2026-06-10", "2026-06-20"]
+    assert board._spec["dates"] == ["2026-05-01", "2026-06-30"]
+
+
 def test_new_slots_and_measures_bring_new_sums():
     board = _board()
     board.rows = "market"
