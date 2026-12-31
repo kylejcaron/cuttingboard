@@ -355,7 +355,7 @@ class CuttingBoard(anywidget.AnyWidget):
                 "metrics": _listed(metrics),
                 "time": time,
                 "breakouts": None if breakouts is None else _listed(breakouts),
-                "labels": {} if labels is None else labels,
+                "labels": dict(labels or {}) if isinstance(labels, Mapping | None) else labels,
                 "measures": None if measures is None else _listed(measures),
                 "lines": lines,
                 "rows": rows,

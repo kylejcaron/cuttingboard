@@ -2,6 +2,7 @@ import json
 import warnings
 from datetime import date, timedelta
 from pathlib import Path
+from types import MappingProxyType
 
 import numpy as np
 import pandas as pd
@@ -191,6 +192,11 @@ def test_settings_the_table_no_longer_fits_fall_back(setting, value, drawn):
     with pytest.warns(UserWarning, match=setting):
         board = _board(**{setting: value})
     assert getattr(board, setting) == drawn
+
+
+def test_labels_can_be_any_mapping():
+    board = _board(labels=MappingProxyType({"platform": "OS"}))
+    assert board._spec["breakouts"][0]["label"] == "OS"
 
 
 def test_numpy_values_are_stored_as_python_ones_and_none_is_no_focus():
