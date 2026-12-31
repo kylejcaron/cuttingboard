@@ -30,7 +30,10 @@ from cuttingboard import CuttingBoard, Metric
 board = mo.ui.anywidget(
     CuttingBoard(
         cube,  # date | platform | market | sessions | orders
-        metrics=[Metric("conversion_rate", formula="orders / sessions", format="percent")],
+        metrics=[
+            "orders",
+            Metric("conversion_rate", formula="orders / sessions", format="percent"),
+        ],
         lines="platform",
         grain="week",
     )
@@ -42,7 +45,7 @@ board = mo.ui.anywidget(
 | Argument | Meaning |
 |---|---|
 | `data` | A pandas, polars or pyarrow table: one row per date and combination of dimension values, one column per measure. Rows that share a date and combination are added up. |
-| `metrics` | `Metric(name, formula=None, format="number")`. Without a formula, `name` is a column. `format` is `number`, `percent` or `currency` (dollars). |
+| `metrics` | Column names, or `Metric(name, formula=None, format="number")` where a formula or format is needed. `format` is `number`, `percent` or `currency` (dollars). |
 | `time` | The date column: dates, timestamps, or text that starts `YYYY-MM-DD`. |
 | `breakouts` | The dimension columns on offer. Default: every text, category or yes/no column that is not the date and not used by a metric. |
 | `labels` | Display names for columns and metrics, `{name: text}`. Default: the name with spaces, capitalised. |
@@ -62,6 +65,10 @@ Settings, each a constructor argument and a synced trait of the same name:
 | `title`, `subtitle` | `""` (automatic title) | text |
 | `show_settings` | `True` | |
 
+When a reader switches the grain in the card, the browser also sets `smooth_window` to that grain's
+default, so the window read back is always the one drawn. Python holds the windows on offer
+(7 and 28 days, 4 and 13 weeks, 3 and 12 months; the first is the default) and sends them in `_spec`.
+
 Differences from the prototype's call, all agent choices, all free to undo before a release:
 
 - `CuttingBoard` replaces `MetricExplorer`, so the package holds one thing named after it.
@@ -79,13 +86,17 @@ breakouts. For each view it sums that to the breakouts placed in the slots.
   point is a gap and not a zero. This is what SQL `SUM` with `GROUP BY` returns.
 - **Null dimension values** become a value named `(missing)`, so that lines still add up to the
   total.
-- **Week and month** are sums of days; weeks start on Monday. A period at either end that the
-  table covers only partly is left out. Days missing inside the table do not remove a period.
-- **Weekly and monthly tables** work as they are. If every date is the first of a month the table
-  is monthly; otherwise if all gaps are multiples of seven days it is weekly. Such a table offers
-  only its own grain, because weeks do not add up to months.
-- **Grains on offer** are the table's own grain, plus each coarser one with two or more whole
-  periods.
+- **Week and month** are sums of days; weeks start on Monday. A period at either end is left out if
+  the table stops short of it: some day of the period lies outside the table's dates and falls on a
+  weekday the table does use. So a Monday-to-Friday table keeps a week that ends on Friday. Days
+  missing inside the table do not remove a period.
+- **Weekly and monthly tables** work as they are, with nothing trimmed. With two or more dates and at
+  most one in any calendar month, the table is monthly, whether dated at the start or end of the
+  month, and each month is labelled by its first day. Otherwise, if all gaps are multiples of seven
+  days it is weekly and keeps its own dates. Such a table offers only its own grain, because weeks do
+  not add up to months.
+- **Grains on offer** for a daily table are day, plus week and month where the table has two or more
+  whole ones.
 - **Order of values** (and so their colours) is by the first metric's first column, largest first,
   fixed for the life of the widget.
 
@@ -95,7 +106,7 @@ such as "active subscribers at the end of the day"; such a table should be used 
 
 ## Formulas
 
-`+ - * /`, brackets, numbers and column names. Python parses the text with `ast` and accepts only
+`+ - * /`, a leading minus, brackets, numbers and column names. Python parses the text with `ast` and accepts only
 those node types, giving a small tree such as `["/", "orders", "sessions"]`. The browser walks the
 tree. Neither side evaluates text. Anything else is refused at construction, naming the formula and
 what is allowed. Column names that are not Python identifiers can be used as metrics without a
@@ -111,9 +122,11 @@ Two private synced traits carry data to the browser; everything else synced is a
 ```
 _spec  {measures: [{name, label, formula, tree, components, format, is_metric}],
         breakouts: [{name, label, values}],
-        grains: ["day", "week", "month"]}
+        grains: {day: [7, 28], week: [4, 13], month: [3, 12]},   # on offer, with smoothing windows
+        dates: ["2025-07-01", "2026-06-30"]}   # first and last date in the table
 
 _data  {by: ["platform", "market"],            # placed breakouts, in _spec order
+        columns: ["orders", "sessions"],       # columns the ticked measures use
         grains: {day: {dates: ["2026-06-01", …],
                        series: [{key: [null, null], values: {sessions: [4120, …]}},
                                 {key: ["ios", null], values: …},
@@ -121,8 +134,8 @@ _data  {by: ["platform", "market"],            # placed breakouts, in _spec orde
 ```
 
 A key has one entry per placed breakout; `null` means summed over it. All four levels of a pair are
-sent because charts draw a total line and shares need a denominator. All grains are sent, so a grain
-switch needs no round trip.
+sent because charts draw a total line and shares need a denominator. All grains are sent, which adds
+about a sixth, so a grain switch needs no round trip.
 
 ```mermaid
 sequenceDiagram
@@ -143,9 +156,9 @@ results for pandas (dates, date objects, text dates, categories), polars and pya
 building took 0.06–0.10 s and eight views 0.16–0.53 s; on 1.1 million rows building took 3–7 s.
 
 - The browser sends each action as one message, so Python only ever sees valid combinations.
-- While `_data.by` does not match the slots, the charts stay as they were, dimmed. In a static HTML
-  export there is no Python: smoothing, focus, grain, scale and range still work, a new cut does not,
-  and the charts stay dimmed until the slots are put back.
+- The browser draws only when `_data.by` equals the placed breakouts and `_data.columns` holds every
+  ticked measure's columns. Until then the charts stay as they were, dimmed. In a static HTML export there is no Python: smoothing, focus, grain, scale and range
+  still work; a new cut or measure does not, and the charts stay dimmed until it is undone.
 - `widget.value` in marimo lists every synced trait, `_spec` and `_data` included. marimo offers no
   way to leave them out, so the README shows reading settings as attributes (`board.lines`).
 
@@ -157,6 +170,16 @@ same function and raises `traitlets.TraitError`, leaving the old value. Rules: k
 two breakouts, each in one slot; several measures need `"measures"` on rows or columns; focus values
 belong to the colouring breakout; log scale and include zero exclude each other; the date range
 overlaps the table's dates.
+
+Two settings can stop fitting when the table is filtered or refreshed above the widget, which is
+ordinary in marimo. For these the constructor warns and falls back instead of raising: a grain the
+table is too short for becomes the table's own grain, and a date range with no dates in the table
+becomes all dates. What reads back is what is drawn. `focus` still raises, because the owner asked to
+"validate focus"; whether it should also fall back is put to them.
+
+The browser needs the slot rules too, to turn a click into a valid layout before it sends anything.
+One file of slot cases, each with the layout the browser repairs it to, is read by both test suites:
+the browser must produce that layout and Python must accept it.
 
 If the call gives several measures and no slot for them, the constructor puts them on rows, or on
 columns if rows is taken. If both hold breakouts it raises.
@@ -197,6 +220,11 @@ lines; with one breakout it drew 120 points for 60 days, because the caller must
 | Summing to the picked cut | PyGWalker, Metabase | In this plan |
 | Formulas with `+ - * /`, brackets, numbers | [Metabase metrics explorer](https://www.metabase.com/docs/latest/questions/metrics-explorer) | In this plan, from the call only |
 | Zoom to a period | Metabase | In this plan: the slider |
+| Bare column names | `px.line(y="orders")` | In this plan: `metrics=["orders"]` |
+| First day of the week | pandas `W-SUN`, `W-MON` (not read this session) | Proposed to the owner; Monday here |
+| Download the chart or its data | Plotly's toolbar (not read this session) | Proposed to the owner; the caller holds the data |
+| Currencies other than dollars | — | Proposed to the owner |
+| Compare with an earlier period | Metabase's query builder (named in review, not read this session) | Proposed to the owner |
 | Filter to some values | Metabase; [PyGWalker](https://github.com/Kanaries/pygwalker) | Proposed to the owner; filter the table before the call |
 | Wrap facets at a width | `px.line(facet_col_wrap=)` | Declined: rows and columns carry meaning here; wide grids scroll |
 | Choose value order and colours | `px.line(category_orders=, color_discrete_map=)` | Deferred: order is by size |
@@ -212,9 +240,12 @@ User: an analyst or agent in marimo; 1 to 3 years of days, 2 to 5 dimensions of 
 |---|---|---|
 | Day 1 | `pd.read_csv` gives text dates | Text dates accepted |
 | Day 1 | Listing dimensions the table already names | Inferred from column types |
-| Real numbers | 30 × 30 values × 365 days × 3 columns is about 1 million numbers per pair | Only the placed pair is sent |
+| Real numbers | A dashboard of 10 measures, 5 × 10 values, 1 year: 66 series × 365 × 10 is 240,000 numbers a pick | Only ticked measures are sent: 24,000 each |
+| Real numbers | 30 × 30 values, 3 years, 2 columns: 2.1 million numbers, and 900 charts to read | Accepted as slow; timed in Task 4 and reported |
 | Noise | One missing day for a small value would blank its week | Sum what is there |
 | Noise | A table refreshed mid-week ends in a false drop | Partial end periods left out |
+| Noise | A dropdown above the widget narrows the table to six weeks; `grain="month"` would fail the cell | Warn, use the table's own grain |
+| Noise | Monthly table dated at month ends, as pandas `resample("ME")` gives | Read as monthly |
 | Not proven or broken | Weekly table refused as "not daily" | Own grain detected |
 | Recovery | A misspelt name | Refused, with the allowed names |
 | Usual way | `labels` twice, formats twice | One place each |
