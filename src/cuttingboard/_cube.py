@@ -44,10 +44,12 @@ def _date(value: object, column: str) -> date:
 class _Grain(NamedTuple):
     """One grain on offer: its periods, and the period each date of the table falls in."""
 
-    labels: Mapping[date, str | None]
-    """Date to its period: its first day (a weekly table: the date). None leaves it out."""
+    labels: Mapping[date, str]
+    """Date to its period: its first day (a weekly table: the date)."""
     periods: dict[str, str]
     """Period to its last day (itself in a weekly table), in order, with or without rows."""
+    whole: frozenset[str]
+    """The periods the table does not stop short of at either end; the others are partial."""
 
 
 def _months_apart(first: date, last: date) -> int:
@@ -68,13 +70,19 @@ def _grains(days: list[date]) -> dict[str, _Grain]:
             year, month = divmod(first.month - 1 + months, 12)
             start, end = _month(date(first.year + year, month + 1, 1))
             periods[start.isoformat()] = end.isoformat()
-        return {"month": _Grain(labels, periods)}
+        return {"month": _Grain(labels, periods, frozenset(periods))}
 
     step = math.gcd(*((day - first).days for day in days)) or 1
     steps = [first + timedelta(i) for i in range(0, (last - first).days + 1, step)]
     if len(days) > 1 and step % 7 == 0:
         dates = {day: day.isoformat() for day in steps}
-        return {"week": _Grain({day: dates[day] for day in days}, {d: d for d in dates.values()})}
+        return {
+            "week": _Grain(
+                {day: dates[day] for day in days},
+                {d: d for d in dates.values()},
+                frozenset(dates.values()),
+            )
+        }
 
     # A day with no rows is missing only on a weekday that has rows in half the weeks with any.
     used = Counter(day.weekday() for day in days)
@@ -83,23 +91,29 @@ def _grains(days: list[date]) -> dict[str, _Grain]:
     present = set(days)
     dates = [day.isoformat() for day in steps if day in present or day.weekday() in usual]
     expected = usual or set(used)
-    grains = {"day": _Grain({day: day.isoformat() for day in days}, {day: day for day in dates})}
+    grains = {
+        "day": _Grain(
+            {day: day.isoformat() for day in days},
+            {day: day for day in dates},
+            frozenset(dates),
+        )
+    }
     for grain, period in (("week", _week), ("month", _month)):
-        periods = {}
+        periods, whole = {}, set()
         start, end = period(first)
         while start <= last:
-            # Partial if the table stops short of a day it would have had a row for.
+            periods[start.isoformat()] = end.isoformat()
+            # Cut short if the table stops short of a day it would have had a row for.
             short = any(
                 other.weekday() in expected and not first <= other <= last
                 for other in (start + timedelta(i) for i in range((end - start).days + 1))
             )
             if not short:
-                periods[start.isoformat()] = end.isoformat()
+                whole.add(start.isoformat())
             start, end = period(end + timedelta(1))
-        if len(periods) >= 2:
-            starts = {day: period(day)[0].isoformat() for day in days}
-            labels = {day: label if label in periods else None for day, label in starts.items()}
-            grains[grain] = _Grain(labels, periods)
+        if len(whole) >= 2:
+            labels = {day: period(day)[0].isoformat() for day in days}
+            grains[grain] = _Grain(labels, periods, frozenset(whole))
     return grains
 
 
@@ -191,6 +205,7 @@ class Cube:
         grains = _grains(distinct)
         self.grains = list(grains)
         self._periods = {grain: found.periods for grain, found in grains.items()}
+        self._whole = {grain: found.whole for grain, found in grains.items()}
         own = self._periods[self.grains[0]]
         self.dates = [next(iter(own)), next(reversed(own.values()))]
 
@@ -273,7 +288,8 @@ class Cube:
         dict
             ``{by, columns, grains}``, where each grain holds the first and last day of
             its periods as ``dates`` and ``ends``
-            (both the table's own dates for a weekly table), and one
+            (both the table's own dates for a weekly table), ``whole`` for each period
+            (False where the table stops short of it), and one
             series of values per combination of the `by` breakouts and their totals.
             None in a key means summed over that breakout; None as a value is a gap.
         """
@@ -286,18 +302,17 @@ class Cube:
             for subset in itertools.combinations(names, size)
         ]
 
-        # The first grain holds every row, so it names the series of the coarser ones.
+        # Every grain holds every row, so the first grain's series are the series of all.
         keys: list[tuple[str | None, ...]] = []
         grains = {}
         for grain in self.grains:
-            rows = self._frame.filter(~nw.col(grain).is_null()) if grains else self._frame
             dates = list(self._periods[grain])
             position = {day: i for i, day in enumerate(dates)}
             series: dict[tuple[str | None, ...], list[list[float | None]]] = {
                 key: [[None] * len(dates) for _ in indices] for key in keys
             }
             for subset in subsets:
-                summed = rows.group_by([grain, *subset]).agg(nw.col(*sums).sum())
+                summed = self._frame.group_by([grain, *subset]).agg(nw.col(*sums).sum())
                 lists = [
                     summed[name].to_list() if name in summed.columns else [None] * len(summed)
                     for name in (grain, *names, *sums)
@@ -317,6 +332,7 @@ class Cube:
             grains[grain] = {
                 "dates": dates,
                 "ends": list(self._periods[grain].values()),
+                "whole": [day in self._whole[grain] for day in dates],
                 "series": [
                     {"key": list(key), "values": dict(zip(columns, series[key], strict=True))}
                     for key in keys

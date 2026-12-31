@@ -133,6 +133,7 @@ Each setting is an argument of `CuttingBoard` and an attribute with the same nam
 | `shared_y` | `True` | Whether charts share one y axis. |
 | `log_scale` | `False` | Logarithmic y axes. |
 | `include_zero` | `False` | Y axes start at zero. Not together with `log_scale`. |
+| `include_incomplete` | `False` | Draws a week or month cut short at either end, marked as partial. Shown only when there is one. |
 | `focus` | none | One value or a list, of the breakout that colours the lines. The rest turn gray. |
 | `date_range` | all dates | A start and end date, both included: dates or `YYYY-MM-DD` text. |
 | `title` | `""` (written for you) | Text. |
@@ -178,11 +179,11 @@ A date with no rows at all is a gap only on a usual weekday: one with rows in at
 
 The table's own dates decide which grains you can pick:
 
-- **Daily table:** `day`, plus `week` and `month` where it has at least two whole ones. A week or month cut short at either end is not drawn at that grain.
+- **Daily table:** `day`, plus `week` and `month` where it has at least two whole ones. A week or month cut short at either end is drawn only when `include_incomplete` is on.
 - **Monthly table** (at least two dates, each in its own calendar month and 28 days or more apart): `month` only.
 - **Weekly table** (not monthly, and all dates a whole number of weeks apart): its own dates only.
 
-So in a daily table the newest week or month is missing until it is complete.
+So in a daily table the newest week or month is left out until it is complete, unless `include_incomplete` is on.
 
 A week or month is drawn if any of its days is in `date_range`.
 

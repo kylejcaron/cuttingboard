@@ -100,6 +100,7 @@ def test_readers_choices_reach_python(page):
         (lambda: page.get_by_label("Include zero").check(), "log=False zero=True"),
         (lambda: page.get_by_label("Log scale").check(), "log=True zero=False"),
         (lambda: page.get_by_role("button", name="Week").click(), "grain=week window=4"),
+        (lambda: page.get_by_label("Include partial periods").check(), "incomplete=True"),
         (lambda: page.locator(".cb-chip", has_text="UK").click(), "focus=['<b>UK</b>']"),
         # The platforms colour the lines now, so a market can no longer be in focus.
         (lambda: pick("lines", "None"), "focus=[]"),

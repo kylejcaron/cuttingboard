@@ -273,6 +273,9 @@ class CuttingBoard(anywidget.AnyWidget):
         Whether y axes are logarithmic. Default False.
     include_zero
         Whether y axes start at zero; not together with `log_scale`. Default False.
+    include_incomplete
+        Whether to draw the partial periods at either end of the table, which are
+        marked as incomplete. Default False: only complete periods are drawn.
     focus
         Values of the breakout that colours the lines; the others are grayed.
         Default ``()``: all in colour, as with None.
@@ -314,6 +317,7 @@ class CuttingBoard(anywidget.AnyWidget):
     shared_y = traitlets.Bool(True).tag(sync=True)
     log_scale = traitlets.Bool(False).tag(sync=True)
     include_zero = traitlets.Bool(False).tag(sync=True)
+    include_incomplete = traitlets.Bool(False).tag(sync=True)
     # The setting replaces the unused `DOMWidget.focus()` method.
     focus = traitlets.List(traitlets.Unicode()).tag(sync=True)  # ty: ignore[incompatible-attribute-override]
     date_range = traitlets.List(traitlets.Unicode()).tag(sync=True)
@@ -341,6 +345,7 @@ class CuttingBoard(anywidget.AnyWidget):
         shared_y: bool = True,
         log_scale: bool = False,
         include_zero: bool = False,
+        include_incomplete: bool = False,
         focus: str | Sequence[str] | None = (),
         date_range: Sequence[str | date] | None = None,
         title: str = "",
@@ -368,6 +373,7 @@ class CuttingBoard(anywidget.AnyWidget):
                 "shared_y": shared_y,
                 "log_scale": log_scale,
                 "include_zero": include_zero,
+                "include_incomplete": include_incomplete,
                 "focus": _listed(focus),
                 "date_range": dates,
                 "title": title,

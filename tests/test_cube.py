@@ -148,6 +148,13 @@ def test_missing_values_are_skipped_and_never_zero(make):
     assert week[("(missing)",)] == [7, None]
 
 
+def test_cut_short_periods_are_kept_and_marked_partial(make):
+    days = _days(date(2026, 5, 2), date(2026, 7, 31))
+    grains = _cube(make({"date": days, "orders": [1] * len(days)})).view([], ["orders"])["grains"]
+    assert grains["week"]["whole"] == [False, *[True] * 12, False]
+    assert grains["month"]["whole"] == [False, True, True]
+
+
 @pytest.mark.parametrize(
     ("days", "expected"),
     [
@@ -183,7 +190,10 @@ def test_missing_values_are_skipped_and_never_zero(make):
             _days(date(2026, 5, 1), date(2026, 6, 30)),
             {
                 "day": 61,
-                "week": (_mondays(date(2026, 5, 4), 8), [7] * 8),
+                "week": (
+                    ["2026-04-27", *_mondays(date(2026, 5, 4), 8), "2026-06-29"],
+                    [3, *[7] * 8, 2],
+                ),
                 "month": (["2026-05-01", "2026-06-01"], [31, 30]),
             },
             id="all three",
@@ -193,10 +203,10 @@ def test_missing_values_are_skipped_and_never_zero(make):
             {
                 "day": 91,
                 "week": (
-                    _mondays(date(2026, 5, 4), 12),
-                    [7] * 12,
+                    ["2026-04-27", *_mondays(date(2026, 5, 4), 12), "2026-07-27"],
+                    [2, *[7] * 12, 5],
                 ),
-                "month": (["2026-06-01", "2026-07-01"], [30, 31]),
+                "month": (["2026-05-01", "2026-06-01", "2026-07-01"], [30, 30, 31]),
             },
             id="partial first month, partial weeks at both ends",
         ),

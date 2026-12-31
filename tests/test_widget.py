@@ -28,7 +28,7 @@ TABLE = pl.DataFrame(
 
 SETTINGS = (
     "measures lines rows columns grain smooth smooth_method smooth_window share shared_y "
-    "log_scale include_zero focus date_range title subtitle show_settings"
+    "log_scale include_zero include_incomplete focus date_range title subtitle show_settings"
 ).split()
 
 
@@ -121,6 +121,7 @@ def test_every_setting_reads_back_as_passed(scale):
         "date_range": ["2026-06-02", "2026-06-09"],
         "title": "Title",
         "subtitle": "Subtitle",
+        "include_incomplete": True,
         "show_settings": False,
     } | scale
     read = _read(_board(**passed))

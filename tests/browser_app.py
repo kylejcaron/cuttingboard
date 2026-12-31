@@ -13,7 +13,7 @@ def _():
     from cuttingboard import CuttingBoard
 
     _rows = [
-        (date(2026, 6, 1) + timedelta(day), platform, market, size + day % 5)
+        (date(2026, 6, 3) + timedelta(day), platform, market, size + day % 5)
         for day in range(28)
         for platform, market, size in [
             ("ios", "US", 40),
@@ -35,7 +35,8 @@ def _(board, mo):
     mo.plain_text(
         f"lines=[{board.lines}] rows=[{board.rows}] columns=[{board.columns}] "
         f"grain={board.grain} window={board.smooth_window} "
-        f"log={board.log_scale} zero={board.include_zero} focus={board.focus} "
+        f"log={board.log_scale} zero={board.include_zero} incomplete={board.include_incomplete} "
+        f"focus={board.focus} "
         f"series={len(_finest)} orders={sum(sum(_line['values']['orders']) for _line in _finest)}"
     )
     return

@@ -319,14 +319,25 @@ function isReady(data, spec, state) {
   );
 }
 
+// Positions of the periods drawn: the complete ones, unless partial ones are asked for.
+function drawnIndex(grain, includePartial) {
+  return grain.dates.map((_, i) => i).filter((i) => includePartial || grain.whole[i]);
+}
+
 // Everything that is drawn: the layout, the series and the grid of panels. `data` must be ready.
 function buildView(spec, data, state, [from, to]) {
   const layout = layoutOf(spec, state);
   const { slots, breakoutByName, placed, focus, measures } = layout;
   const grain = data.grains[state.grain];
-  const { dates } = grain;
-  const series = new Map(grain.series.map(({ key, values }) => [JSON.stringify(key), values]));
-  // Transforms run on the whole series; only then is it cut to the selected periods.
+  const index = drawnIndex(grain, state.include_incomplete);
+  const dates = index.map((i) => grain.dates[i]);
+  // Smoothing and the other transforms run on the drawn periods; only then is it cut to the selection.
+  const series = new Map(
+    grain.series.map(({ key, values }) => [
+      JSON.stringify(key),
+      Object.fromEntries(Object.entries(values).map(([name, ys]) => [name, index.map((i) => ys[i])])),
+    ]),
+  );
   const cut = (ys) => ys && ys.slice(from, to + 1);
   const lineBreakout = breakoutByName.get(slots.lines);
 
@@ -665,8 +676,8 @@ function render({ model, el }) {
   const spec = model.get("_spec");
   const traits = [
     "measures", "lines", "rows", "columns", "grain", "smooth", "smooth_method", "smooth_window",
-    "share", "shared_y", "log_scale", "include_zero", "focus", "title", "subtitle", "date_range",
-    "show_settings",
+    "share", "shared_y", "log_scale", "include_zero", "include_incomplete", "focus", "title",
+    "subtitle", "date_range", "show_settings",
   ];
   const set = (values) => {
     for (const [name, value] of Object.entries(values)) model.set(name, value);
@@ -743,6 +754,7 @@ function render({ model, el }) {
   const [sharedYBox, sharedYLabel] = checkbox("shared_y", "Shared y axis");
   const [logBox, logLabel] = checkbox("log_scale", "Log scale", (on) => on && { include_zero: false });
   const [zeroBox, zeroLabel] = checkbox("include_zero", "Include zero");
+  const [incompleteBox, incompleteLabel] = checkbox("include_incomplete", "Include partial periods");
 
   const measuresField = field("Measures", measuresPick);
   const grainField = field("Grain", h("span", { class: "cb-seg" }, ...grainButtons));
@@ -812,6 +824,7 @@ function render({ model, el }) {
       sharedYLabel,
       logLabel,
       zeroLabel,
+      incompleteLabel,
     ),
   );
 
@@ -1037,7 +1050,11 @@ function render({ model, el }) {
   let dragged = null; // [from, to] while dragging; the model is written on release
   let frame = 0;
 
-  const periods = () => model.get("_data").grains[model.get("grain")];
+  const periods = () => {
+    const grain = model.get("_data").grains[model.get("grain")];
+    const index = drawnIndex(grain, model.get("include_incomplete"));
+    return { dates: index.map((i) => grain.dates[i]), ends: index.map((i) => grain.ends[i]) };
+  };
   const currentRange = () => {
     if (dragged) return dragged;
     const { dates, ends } = periods();
@@ -1135,6 +1152,8 @@ function render({ model, el }) {
     logBox.checked = model.get("log_scale");
     zeroLabel.hidden = logBox.checked;
     zeroBox.checked = model.get("include_zero");
+    incompleteLabel.hidden = model.get("_data").grains[model.get("grain")].whole.every(Boolean);
+    incompleteBox.checked = model.get("include_incomplete");
   };
 
   const drawLegend = ({ coloured, focus, panels }) => {

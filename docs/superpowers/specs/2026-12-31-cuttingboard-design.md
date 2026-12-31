@@ -60,6 +60,7 @@ Settings, each a constructor argument and a synced trait of the same name:
 | `grain` | the table's own | `day`, `week`, `month` |
 | `smooth`, `smooth_method`, `smooth_window` | `False`, `rolling`, 7 / 4 / 3 periods for day / week / month | `rolling` or `ewm`; 2 or more periods |
 | `share`, `shared_y`, `log_scale`, `include_zero` | `False`, `True`, `False`, `False` | log and zero not together |
+| `include_incomplete` | `False` | any; `True` draws the periods cut short at either end |
 | `focus` | `[]` | values of the breakout that colours the lines |
 | `date_range` | `[]` (all) | start and end date, both included; dates or `YYYY-MM-DD` text in the call, text when assigned later |
 | `title`, `subtitle` | `""` (automatic title) | text |
@@ -92,10 +93,12 @@ breakouts. For each view it sums that to the breakouts placed in the slots.
   and 15ths do not break a line into dots. A gap also blanks the rolling averages that cover it.
 - **Null dimension values** become a value named `(missing)`, so that lines still add up to the
   total.
-- **Week and month** are sums of days; weeks start on Monday. A period at either end is left out if
+- **Week and month** are sums of days; weeks start on Monday. A period at either end is cut short if
   the table stops short of it: some day of the period lies outside the table's dates and falls on a
   usual weekday (or, if there is none, on any weekday the table uses). So a Monday-to-Friday table
-  keeps a week that ends on Friday. Days missing inside the table do not remove a period.
+  has a week that ends on Friday as a whole one. Cut-short periods are kept, marked `whole: false`,
+  and drawn only when `include_incomplete` is on. Days missing inside the table do not make a period
+  cut short.
 - **Weekly and monthly tables** work as they are, with nothing trimmed. With two or more dates, each
   in its own calendar month and 28 days or more apart, the table is monthly, whether dated at the start or end of the
   month, and each month is labelled by its first day. Otherwise, if all gaps are multiples of seven
@@ -135,6 +138,7 @@ _data  {by: ["platform", "market"],            # placed breakouts, in _spec orde
         columns: ["orders", "sessions"],       # columns the ticked measures use
         grains: {day: {dates: ["2026-06-01", …],   # first day of each period, or a weekly table's own date
                        ends: ["2026-06-01", …],    # last day of each period
+                       whole: [true, …],           # false for a period the table stops short of
                        series: [{key: [null, null], values: {sessions: [4120, …]}},
                                 {key: ["ios", null], values: …},
                                 {key: ["ios", "US"], values: …}]}, …}}
@@ -259,7 +263,7 @@ User: an analyst or agent in marimo; 1 to 3 years of days, 2 to 5 dimensions of 
 | Real numbers | A dashboard of 10 measures, 5 × 10 values, 1 year: 66 series × 365 × 10 is 240,000 numbers a pick | Only ticked measures are sent: 24,000 each |
 | Real numbers | 30 × 30 values, 3 years, 2 columns: 2.1 million numbers, and 900 charts to read | Accepted as slow; timed in Task 4 and reported |
 | Noise | One missing day for a small value would blank its week | Sum what is there |
-| Noise | A table refreshed mid-week ends in a false drop | Partial end periods left out |
+| Noise | A table refreshed mid-week ends in a false drop | Partial end periods marked; drawn only with `include_incomplete` |
 | Noise | A dropdown above the widget narrows the table to six weeks; `grain="month"` would fail the cell | Warn, use the table's own grain |
 | Noise | Monthly table dated at month ends, as pandas `resample("ME")` gives | Read as monthly |
 | Not proven or broken | Weekly table refused as "not daily" | Own grain detected |
