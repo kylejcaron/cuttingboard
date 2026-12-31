@@ -45,7 +45,7 @@ def _parse(formula: str) -> tuple[Tree, list[str]]:
         expression = ast.parse(formula.strip(), mode="eval").body
         columns: list[str] = []
         tree = _convert(expression, columns)
-    except (SyntaxError, RecursionError, OverflowError, ValueError):
+    except (SyntaxError, RecursionError, MemoryError, OverflowError, ValueError):
         raise ValueError(f"formula {formula!r} is not allowed: {allowed}") from None
     if not columns:
         raise ValueError(f"formula {formula!r} must use at least one column name")

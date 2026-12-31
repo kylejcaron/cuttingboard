@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any, Final
@@ -33,6 +33,40 @@ _CHECKED: Final = (
     "focus",
     "date_range",
 )
+
+
+# what a message says a setting takes, by the kind of its trait
+_KINDS: Final[dict[type, str]] = {
+    traitlets.Bool: "True or False",
+    traitlets.Int: "a whole number, 2 or more",
+    traitlets.Unicode: "text",
+    traitlets.List: "text or a list of text",
+}
+# the arguments that are no setting, or need other words: the trait each must pass, and the words
+_ARGUMENTS: Final[dict[str, tuple[Any, str]]] = {
+    "metrics": (
+        traitlets.List(traitlets.Union([traitlets.Unicode(), traitlets.Instance(Metric)])),
+        "a column name or Metric, or a list of them",
+    ),
+    "time": (traitlets.Unicode(), "text"),
+    "breakouts": (traitlets.List(traitlets.Unicode()), "a column name or a list of them"),
+    "labels": (
+        traitlets.Dict(key_trait=traitlets.Unicode(), value_trait=traitlets.Unicode()),
+        "a dict of names to display names",
+    ),
+    "date_range": (traitlets.List(traitlets.Unicode()), "[] or a start and end date"),
+}
+# the arguments for which None asks for the default
+_OPTIONAL: Final = ("breakouts", "measures", "grain", "smooth_window")
+
+
+def _listed(value: Any) -> Any:
+    """One value or several as a list, and None as none; anything else is returned as it is."""
+    if value is None:
+        return []
+    if isinstance(value, str | Metric):
+        return [value]
+    return list(value) if isinstance(value, Iterable) else value
 
 
 def _options(values: Sequence[str]) -> str:
@@ -127,9 +161,7 @@ def check_settings(settings: dict, spec: dict) -> None:
         )
 
 
-def _metric_list(metrics: str | Metric | Sequence[str | Metric]) -> list[Metric]:
-    if isinstance(metrics, str | Metric):
-        metrics = [metrics]
+def _metric_list(metrics: Sequence[str | Metric]) -> list[Metric]:
     listed = [Metric(metric) if isinstance(metric, str) else metric for metric in metrics]
     if not listed:
         raise ValueError("metrics must name at least one column or Metric")
@@ -243,7 +275,7 @@ class CuttingBoard(anywidget.AnyWidget):
         Whether y axes start at zero; not together with `log_scale`. Default False.
     focus
         Values of the breakout that colours the lines; the others are grayed.
-        Default ``()``: all in colour.
+        Default ``()``: all in colour, as with None.
     date_range
         Start and end date, both included. Default None: all dates.
     title
@@ -309,16 +341,44 @@ class CuttingBoard(anywidget.AnyWidget):
         shared_y: bool = True,
         log_scale: bool = False,
         include_zero: bool = False,
-        focus: str | Sequence[str] = (),
+        focus: str | Sequence[str] | None = (),
         date_range: Sequence[str | date] | None = None,
         title: str = "",
         subtitle: str = "",
         show_settings: bool = True,
     ) -> None:
-        metrics = _metric_list(metrics)
+        dates = _listed(date_range)
+        if isinstance(dates, list):
+            dates = [str(day)[:10] for day in dates]
+        given = self._typed(
+            {
+                "metrics": _listed(metrics),
+                "time": time,
+                "breakouts": None if breakouts is None else _listed(breakouts),
+                "labels": {} if labels is None else labels,
+                "measures": None if measures is None else _listed(measures),
+                "lines": lines,
+                "rows": rows,
+                "columns": columns,
+                "grain": grain,
+                "smooth": smooth,
+                "smooth_method": smooth_method,
+                "smooth_window": smooth_window,
+                "share": share,
+                "shared_y": shared_y,
+                "log_scale": log_scale,
+                "include_zero": include_zero,
+                "focus": _listed(focus),
+                "date_range": dates,
+                "title": title,
+                "subtitle": subtitle,
+                "show_settings": show_settings,
+            }
+        )
+        metrics = _metric_list(given.pop("metrics"))
+        time, breakouts, labels = (given.pop(name) for name in ("time", "breakouts", "labels"))
         components = list(dict.fromkeys(c for metric in metrics for c in metric.components))
         cube = Cube(data, time=time, breakouts=breakouts, components=components)
-        labels = labels or {}
         columns_of_data = nw.from_native(data, eager_only=True).columns
         names = dict.fromkeys([*(metric.name for metric in metrics), *columns_of_data])
         unknown = [name for name in labels if name not in names]
@@ -328,6 +388,7 @@ class CuttingBoard(anywidget.AnyWidget):
             )
         spec = _build_spec(cube, metrics, components, labels)
 
+        grain = given["grain"]
         if grain is None:
             grain = cube.grains[0]
         elif grain in _WINDOWS and grain not in cube.grains:
@@ -337,7 +398,7 @@ class CuttingBoard(anywidget.AnyWidget):
             )
             grain = cube.grains[0]
 
-        span = [str(day)[:10] for day in date_range or ()]
+        span = given["date_range"]
         first, last = cube.dates
         if _is_range(span) and (span[0] > last or span[1] < first):
             warnings.warn(
@@ -347,41 +408,52 @@ class CuttingBoard(anywidget.AnyWidget):
             )
             span = []
 
+        measures = given["measures"]
         if measures is None:
             measures = [metrics[0].name]
-        measures = [measures] if isinstance(measures, str) else list(measures)
+        rows, columns = given["rows"], given["columns"]
         if len(measures) > 1 and "measures" not in (rows, columns):
             if not rows:
                 rows = "measures"
             elif not columns:
                 columns = "measures"
 
-        settings = {
+        window = given["smooth_window"]
+        if window is None:
+            # An unknown grain has no window; check_settings refuses the grain.
+            window = _WINDOWS.get(grain, (2,))[0]
+        settings = given | {
             "measures": measures,
-            "lines": lines,
             "rows": rows,
             "columns": columns,
             "grain": grain,
-            "smooth": smooth,
-            "smooth_method": smooth_method,
-            # An unknown grain has no window; check_settings refuses the grain.
-            "smooth_window": _WINDOWS.get(grain, (2,))[0]
-            if smooth_window is None
-            else smooth_window,
-            "share": share,
-            "shared_y": shared_y,
-            "log_scale": log_scale,
-            "include_zero": include_zero,
-            "focus": [focus] if isinstance(focus, str) else list(focus),
+            "smooth_window": window,
             "date_range": span,
-            "title": title,
-            "subtitle": subtitle,
-            "show_settings": show_settings,
         }
         check_settings(settings, spec)
 
         self._cube = cube
         super().__init__(_spec=spec, _data=cube.view(*_needed(spec, settings)), **settings)
+
+    def _typed(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Check the type of each argument, and turn NumPy scalars into Python ones."""
+        traits: dict[str, Any] = self.class_traits()
+        typed = {}
+        for name, value in arguments.items():
+            if value is None and name in _OPTIONAL:
+                typed[name] = None
+                continue
+            if name in _ARGUMENTS:
+                trait, kind = _ARGUMENTS[name]
+            else:
+                trait = traits[name]
+                kind = _KINDS[type(trait)]
+            plain = value.item() if getattr(value, "shape", None) == () else value
+            try:
+                typed[name] = trait.validate(self, plain)
+            except traitlets.TraitError:
+                raise ValueError(f"{name} must be {kind}; got {value!r}") from None
+        return typed
 
     @traitlets.validate(*_CHECKED)
     def _validate_setting(self, proposal: Any) -> Any:

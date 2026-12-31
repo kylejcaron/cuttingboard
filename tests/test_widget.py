@@ -3,6 +3,8 @@ import warnings
 from datetime import date, timedelta
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import polars as pl
 import pytest
 import traitlets
@@ -160,6 +162,17 @@ def test_several_measures_are_given_a_free_slot(slots, placed):
         ({"labels": {"refunds": "Refunds"}}, "refunds"),
         ({"metrics": ["orders", Metric("orders", formula="a + b")]}, "orders"),
         ({"metrics": []}, "at least one"),
+        ({"metrics": ["orders", 3]}, "metrics must be a column name or Metric"),
+        ({"metrics": 3}, "metrics must be"),
+        ({"smooth": "yes"}, "smooth must be True or False"),
+        ({"title": None}, "title must be text"),
+        ({"focus": 1}, "focus must be text or a list of text"),
+        ({"measures": 3}, "measures must be text or a list of text"),
+        ({"grain": ["day"]}, "grain must be text"),
+        ({"date_range": 5}, "date_range must be"),
+        ({"labels": ["orders"]}, "labels must be"),
+        ({"breakouts": 3}, "breakouts must be"),
+        ({"time": 3}, "time must be text"),
     ],
 )
 def test_bad_arguments_are_refused_saying_what_is_allowed(settings, allowed):
@@ -178,6 +191,25 @@ def test_settings_the_table_no_longer_fits_fall_back(setting, value, drawn):
     with pytest.warns(UserWarning, match=setting):
         board = _board(**{setting: value})
     assert getattr(board, setting) == drawn
+
+
+def test_numpy_values_are_stored_as_python_ones_and_none_is_no_focus():
+    board = _board(smooth=np.True_, smooth_window=np.int64(5), focus=None)
+    assert board.smooth is True
+    assert type(board.smooth_window) is int
+    assert board.focus == []
+
+
+@pytest.mark.parametrize(
+    "days",
+    [
+        pd.date_range("2026-06-02", "2026-06-09", 2),
+        np.array(["2026-06-02", "2026-06-09"], "M8[ns]"),
+    ],
+    ids=["pandas", "numpy"],
+)
+def test_a_date_range_can_be_an_index_or_array(days):
+    assert _board(date_range=days).date_range == ["2026-06-02", "2026-06-09"]
 
 
 def test_a_date_range_that_overlaps_in_part_is_kept():

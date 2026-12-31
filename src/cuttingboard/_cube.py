@@ -134,7 +134,12 @@ class Cube:
         breakouts: str | Sequence[str] | None,
         components: Sequence[str],
     ) -> None:
-        table = nw.from_native(data, eager_only=True)
+        try:
+            table = nw.from_native(data, eager_only=True)
+        except TypeError:
+            raise ValueError(
+                f"data must be a pandas, polars or pyarrow table; got {type(data).__name__}"
+            ) from None
         self._components = list(dict.fromkeys(components))
         if breakouts is None:
             names = [
@@ -175,6 +180,11 @@ class Cube:
         stamps = frame["t"].to_list()
         days = {stamp: _date(stamp, time) for stamp in set(stamps)}
         distinct = sorted(set(days.values()))
+        # A week or month around a date this late would end after the last date Python has.
+        if distinct[-1] > date.max - timedelta(31):
+            raise ValueError(
+                f"column {time!r} has a date too far out to work with: {distinct[-1]}"
+            )
         grains = _grains(distinct)
         self.grains = list(grains)
         self._periods = {grain: found.periods for grain, found in grains.items()}
@@ -219,7 +229,13 @@ class Cube:
         wanted = dict.fromkeys([time, *breakouts, *self._components])
         missing = [name for name in wanted if name not in table.columns]
         if missing:
-            raise ValueError(f"the table has no column {missing}; it has {table.columns}")
+            index = nw.maybe_get_index(table)
+            hint = (
+                f"; {time!r} is the index: call reset_index() first"
+                if index is not None and time in missing and time in index.names
+                else ""
+            )
+            raise ValueError(f"the table has no column {missing}; it has {table.columns}{hint}")
         if "measures" in breakouts:
             raise ValueError(
                 "a breakout cannot be named 'measures': rename the column or leave it "
@@ -227,9 +243,15 @@ class Cube:
             )
         if len(table) == 0:
             raise ValueError("the table has no rows")
-        text = [name for name in self._components if not table.schema[name].is_numeric()]
-        if text:
-            raise ValueError(f"measure columns must hold numbers; {text} do not")
+        wrong = [
+            f"{name!r} is {table.schema[name]}"
+            for name in self._components
+            if not table.schema[name].is_numeric()
+        ]
+        if wrong:
+            raise ValueError(
+                f"measure columns must hold numbers; {', '.join(wrong)}: cast to a number first"
+            )
         if table[time].is_null().any():
             raise ValueError(f"column {time!r} has rows with no date")
 

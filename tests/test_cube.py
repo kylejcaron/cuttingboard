@@ -352,13 +352,24 @@ _TWO_DAYS = [date(2026, 6, 1), date(2026, 6, 2)]
     ("columns", "components", "named"),
     [
         ({"date": _TWO_DAYS, "orders": [1, 2]}, ["refunds"], "refunds"),
-        ({"date": _TWO_DAYS, "orders": ["a", "b"]}, ["orders"], "orders"),
+        ({"date": _TWO_DAYS, "orders": ["a", "b"]}, ["orders"], "'orders' is String.*cast"),
         ({"date": [], "orders": []}, ["orders"], "no rows"),
         ({"date": [date(2026, 6, 1), None], "orders": [1, 2]}, ["orders"], "'date'"),
         ({"date": ["06/01/2026", "06/02/2026"], "orders": [1, 2]}, ["orders"], "06/0"),
+        (
+            {"date": [date(2026, 6, 1), date(9999, 12, 31)], "orders": [1, 2]},
+            ["orders"],
+            "'date'.*9999-12-31",
+        ),
         ({"date": _TWO_DAYS, "measures": ["a", "b"], "orders": [1, 2]}, ["orders"], "measures"),
     ],
 )
 def test_tables_that_cannot_be_summed_are_refused(make, columns, components, named):
     with pytest.raises(ValueError, match=named):
         _cube(make(columns), components=components)
+
+
+def test_a_date_left_in_the_pandas_index_is_pointed_out():
+    table = pd.DataFrame({"orders": [1, 2]}, index=pd.Index(_TWO_DAYS, name="date"))
+    with pytest.raises(ValueError, match="reset_index"):
+        _cube(table)
