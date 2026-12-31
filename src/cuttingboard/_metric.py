@@ -76,6 +76,8 @@ class Metric:
             allowed = ", ".join(repr(option) for option in FORMATS)
             raise ValueError(f"format must be one of {allowed}; got {self.format!r}")
         if self.formula is not None:
+            if not isinstance(self.formula, str):
+                raise ValueError(f"formula must be text; got {self.formula!r}")
             _parse(self.formula)
 
     @property

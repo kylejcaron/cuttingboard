@@ -35,6 +35,7 @@ def test_formula_becomes_a_tree(formula, tree):
         "1 / 2",
         "a % b",
         "1e400 * a",
+        3,
         # deep enough to overflow the parser's stack, which raises MemoryError
         "-" * 100_000 + "a",
     ],

@@ -57,7 +57,10 @@ def _months_apart(first: date, last: date) -> int:
 def _grains(days: list[date]) -> dict[str, _Grain]:
     """Find the grains on offer for the distinct dates of a table, given in order."""
     first, last = days[0], days[-1]
-    if len(days) > 1 and len({(day.year, day.month) for day in days}) == len(days):
+    # Two days or two weekly dates can also sit in different months, but closer together.
+    if len(days) > 1 and all(
+        _months_apart(a, b) and (b - a).days >= 28 for a, b in itertools.pairwise(days)
+    ):
         step = math.gcd(*(_months_apart(first, day) for day in days))
         labels = {day: day.replace(day=1).isoformat() for day in days}
         periods = {}

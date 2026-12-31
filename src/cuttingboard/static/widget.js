@@ -87,6 +87,7 @@ const unitOf = (v) => UNITS.findLast(([unit]) => Math.abs(v) >= unit) ?? UNITS[0
 
 function formatValue(v, format) {
   if (v == null) return "–";
+  if (Math.abs(v) < 1e-12) v = 0; // what is left of a difference that is really zero
   // A small value is shown with two significant digits, so that it does not read as zero.
   const twoDigits = (n) => n.toLocaleString("en-US", { maximumSignificantDigits: 2 });
   if (format === "percent") {
@@ -498,8 +499,8 @@ function timeTicks(first, last, xAt, dayWidth, grain) {
     return [{ x: xAt(first), text, anchor: "start" }];
   }
   const ticks = [];
-  // Short spans tick on Mondays.
-  if (last - first <= 70 * DAY_MS) {
+  // Short spans of days or weeks tick on Mondays.
+  if (grain !== "month" && last - first <= 70 * DAY_MS) {
     const every = Math.max(1, Math.ceil(48 / (7 * dayWidth)));
     const monday = first + ((8 - new Date(first).getUTCDay()) % 7) * DAY_MS;
     for (let time = monday; time <= last; time += every * 7 * DAY_MS) {

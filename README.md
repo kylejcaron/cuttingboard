@@ -179,7 +179,7 @@ A date with no rows at all is a gap only on a usual weekday: one with rows in at
 The table's own dates decide which grains you can pick:
 
 - **Daily table:** `day`, plus `week` and `month` where it has at least two whole ones. A week or month cut short at either end is not drawn at that grain.
-- **Monthly table** (at least two dates, at most one in any calendar month): `month` only.
+- **Monthly table** (at least two dates, each in its own calendar month and 28 days or more apart): `month` only.
 - **Weekly table** (not monthly, and all dates a whole number of weeks apart): its own dates only.
 
 So in a daily table the newest week or month is missing until it is complete.

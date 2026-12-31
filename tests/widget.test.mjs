@@ -68,6 +68,7 @@ test("a value is shown short, and never as zero when it is not", () => {
   const rows = [
     // [value, format, shown]
     [0, "number", "0"],
+    [-5.6e-17, "number", "0"],
     [0.00004, "percent", "0.004%"],
     [0.0006, "percent", "0.1%"],
     [0, "percent", "0.0%"],
@@ -115,6 +116,12 @@ test("a single period is labelled, whatever its weekday", () => {
     const ticks = timeTicks(wednesday, wednesday, () => 40, 600, grain);
     assert.deepEqual(ticks.map((tick) => [tick.x, tick.text]), [[40, text]]);
   }
+});
+
+test("a few months are marked by month at month grain", () => {
+  const [first, last] = ["2026-01-01", "2026-03-01"].map((day) => Date.parse(day));
+  const ticks = timeTicks(first, last, (time) => time, 10, "month");
+  assert.deepEqual(ticks.map((tick) => tick.text), ["Jan 2026", "Feb", "Mar"]);
 });
 
 test("every slot case repairs to the layout Python accepts", () => {

@@ -165,6 +165,16 @@ def test_missing_values_are_skipped_and_never_zero(make):
             id="weekly",
         ),
         pytest.param(
+            [date(2026, 1, 28), date(2026, 2, 4)],
+            {"week": (["2026-01-28", "2026-02-04"], [1, 1])},
+            id="two weekly dates across a month end",
+        ),
+        pytest.param(
+            [date(2026, 1, 31), date(2026, 2, 1)],
+            {"day": 2},
+            id="two days across a month end",
+        ),
+        pytest.param(
             [date(2026, 1, 31), date(2026, 2, 28), date(2026, 3, 31)],
             {"month": (["2026-01-01", "2026-02-01", "2026-03-01"], [1, 1, 1])},
             id="monthly, month ends",

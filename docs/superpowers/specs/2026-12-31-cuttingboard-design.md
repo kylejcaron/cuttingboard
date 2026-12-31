@@ -96,8 +96,8 @@ breakouts. For each view it sums that to the breakouts placed in the slots.
   the table stops short of it: some day of the period lies outside the table's dates and falls on a
   usual weekday (or, if there is none, on any weekday the table uses). So a Monday-to-Friday table
   keeps a week that ends on Friday. Days missing inside the table do not remove a period.
-- **Weekly and monthly tables** work as they are, with nothing trimmed. With two or more dates and at
-  most one in any calendar month, the table is monthly, whether dated at the start or end of the
+- **Weekly and monthly tables** work as they are, with nothing trimmed. With two or more dates, each
+  in its own calendar month and 28 days or more apart, the table is monthly, whether dated at the start or end of the
   month, and each month is labelled by its first day. Otherwise, if all gaps are multiples of seven
   days it is weekly and keeps its own dates. Such a table offers only its own grain, because weeks do
   not add up to months.
