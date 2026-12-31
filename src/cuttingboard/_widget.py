@@ -272,8 +272,8 @@ class CuttingBoard(anywidget.AnyWidget):
     Warns
     -----
     UserWarning
-        If the table is too short for `grain`, which becomes the table's own, or has
-        no dates in `date_range`, which becomes all dates.
+        If the table is too short for `grain`, which becomes the table's own, or
+        `date_range` lies wholly outside the periods drawn, which becomes all dates.
     """
 
     _esm = _STATIC / "widget.js"
@@ -357,7 +357,7 @@ class CuttingBoard(anywidget.AnyWidget):
             and (span[0] > last or span[1] < first)
         ):
             warnings.warn(
-                f"date_range={span!r} has no dates in the table ({first} to {last}); "
+                f"date_range={span!r} is outside what the table draws ({first} to {last}); "
                 "using all dates",
                 stacklevel=2,
             )
