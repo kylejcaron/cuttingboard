@@ -716,7 +716,7 @@ function render({ model, el }) {
     const onclick = () => {
       if (grain !== model.get("grain")) set({ grain, smooth_window: spec.grains[grain][0] });
     };
-    return h("button", { type: "button", onclick }, GRAIN_WORDS[grain]);
+    return h("button", { type: "button", "data-key": `grain:${grain}`, onclick }, GRAIN_WORDS[grain]);
   });
   const measuresPick = dropdown("measures");
   measuresPick.classList.add("cb-wide");

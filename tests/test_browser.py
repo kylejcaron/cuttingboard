@@ -109,6 +109,12 @@ def test_readers_choices_reach_python(page):
         expect(printed).to_contain_text(expected)
     expect(printed).to_contain_text("series=2 orders=3012")
 
+    # A redraw leaves keyboard focus on the grain just picked.
+    day = page.get_by_role("button", name="Day")
+    day.press("Enter")
+    expect(printed).to_contain_text("grain=day window=7")
+    expect(day).to_be_focused()
+
 
 def test_the_menu_follows_a_switch_to_the_dark_theme(page):
     page.emulate_media(color_scheme="dark")

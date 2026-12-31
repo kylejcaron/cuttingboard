@@ -146,6 +146,8 @@ For a weekly table `ends` equals `dates`, because its dates are labels and not k
 the range, and one period is enough. The slider writes the first day of its first period and the last
 day of its last. If no period is in the range, all are drawn.
 
+Series come in no particular order: the browser looks them up by key.
+
 A key has one entry per placed breakout; `null` means summed over it. All four levels of a pair are
 sent because charts draw a total line and shares need a denominator. All grains are sent, which adds
 about a sixth, so a grain switch needs no round trip.
