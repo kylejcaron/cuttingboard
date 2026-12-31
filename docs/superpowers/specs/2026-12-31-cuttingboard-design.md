@@ -61,7 +61,7 @@ Settings, each a constructor argument and a synced trait of the same name:
 | `smooth`, `smooth_method`, `smooth_window` | `False`, `rolling`, 7 / 4 / 3 periods for day / week / month | `rolling` or `ewm`; 2 or more periods |
 | `share`, `shared_y`, `log_scale`, `include_zero` | `False`, `True`, `False`, `False` | log and zero not together |
 | `focus` | `[]` | values of the breakout that colours the lines |
-| `date_range` | `[]` (all) | start and end date, both included |
+| `date_range` | `[]` (all) | start and end date, both included; dates or `YYYY-MM-DD` text in the call, text when assigned later |
 | `title`, `subtitle` | `""` (automatic title) | text |
 | `show_settings` | `True` | |
 
@@ -84,6 +84,10 @@ breakouts. For each view it sums that to the breakouts placed in the slots.
 
 - **Null measures** are skipped. If every value behind a point is null, or there are no rows, the
   point is a gap and not a zero. This is what SQL `SUM` with `GROUP BY` returns.
+- **Dates missing from the whole table** are gaps too. The dates drawn run from the first to the last
+  at the table's own step, which is the greatest common divisor of the gaps between its dates: days
+  for a daily table, weeks for a weekly one, months for a monthly one (so a quarterly table steps by
+  three months and has no gaps). A daily table skips weekdays it never uses.
 - **Null dimension values** become a value named `(missing)`, so that lines still add up to the
   total.
 - **Week and month** are sums of days; weeks start on Monday. A period at either end is left out if
@@ -127,11 +131,18 @@ _spec  {measures: [{name, label, formula, tree, components, format, is_metric}],
 
 _data  {by: ["platform", "market"],            # placed breakouts, in _spec order
         columns: ["orders", "sessions"],       # columns the ticked measures use
-        grains: {day: {dates: ["2026-06-01", …],
+        grains: {day: {dates: ["2026-06-01", …],   # first day of each period
+                       ends: ["2026-06-01", …],    # last day of each period
                        series: [{key: [null, null], values: {sessions: [4120, …]}},
                                 {key: ["ios", null], values: …},
                                 {key: ["ios", "US"], values: …}]}, …}}
 ```
+
+For a weekly table `ends` equals `dates`, because its dates are labels and not known week starts.
+
+**Date range.** `date_range` is in days whatever the grain. A period is drawn if any of its days is in
+the range, and one period is enough. The slider writes the first day of its first period and the last
+day of its last. If no period is in the range, all are drawn.
 
 A key has one entry per placed breakout; `null` means summed over it. All four levels of a pair are
 sent because charts draw a total line and shares need a denominator. All grains are sent, which adds
