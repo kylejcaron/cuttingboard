@@ -180,11 +180,11 @@ message. The constructor calls it and raises `ValueError`. Assigning a trait lat
 same function and raises `traitlets.TraitError`, leaving the old value. Rules: known names; at most
 two breakouts, each in one slot; several measures need `"measures"` on rows or columns; focus values
 belong to the colouring breakout; log scale and include zero exclude each other; the date range
-overlaps the table's dates.
+overlaps the periods drawn at the table's own grain.
 
 Two settings can stop fitting when the table is filtered or refreshed above the widget, which is
 ordinary in marimo. For these the constructor warns and falls back instead of raising: a grain the
-table is too short for becomes the table's own grain, and a date range with no dates in the table
+table is too short for becomes the table's own grain, and a date range that overlaps none of them
 becomes all dates. What reads back is what is drawn. `focus` still raises, because the owner asked to
 "validate focus"; whether it should also fall back is put to them.
 
