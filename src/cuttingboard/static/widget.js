@@ -495,6 +495,7 @@ function buildView(spec, data, state, [from, to]) {
     ...layout,
     allDates: dates,
     dates: cut(dates),
+    partial: cut(index.map((i) => !grain.whole[i])),
     sparkline: computed(measures[0], []).values,
     panels,
     columns,
@@ -533,7 +534,7 @@ function timeTicks(first, last, xAt, dayWidth, grain) {
   return ticks;
 }
 
-function drawPanel(panel, { times, grain, width, height, left, showX, noName, toggleFocus }) {
+function drawPanel(panel, { times, partial, grain, width, height, left, showX, noName, toggleFocus }) {
   const { measure, lines, domain, ticks, log } = panel;
   // A log chart needs room above its top tick for the word "log".
   const top = log ? 22 : 8;
@@ -555,6 +556,14 @@ function drawPanel(panel, { times, grain, width, height, left, showX, noName, to
   const xAt = (time) => left + ((time - first) / span) * plotWidth;
   const x = (i) => xAt(times[i]);
   const svg = s("svg", { width, height });
+
+  // A period the table stops short of is shaded, its band running to the midpoints of its neighbours.
+  partial.forEach((isPartial, i) => {
+    if (!isPartial) return;
+    const from = i > 0 ? (x(i - 1) + x(i)) / 2 : left;
+    const to = i < times.length - 1 ? (x(i) + x(i + 1)) / 2 : left + plotWidth;
+    svg.append(s("rect", { class: "cb-partial", x: from, y: top, width: to - from, height: bottom - top }));
+  });
 
   for (const [v, text] of ticks) {
     svg.append(
@@ -1295,6 +1304,7 @@ function render({ model, el }) {
     const cards = panels.flatMap((panel, n) => {
       const plot = drawPanel(panel, {
         times,
+        partial: view.partial,
         grain,
         width,
         height,
@@ -1307,7 +1317,7 @@ function render({ model, el }) {
       plot.svg.addEventListener("pointermove", (e) => {
         const i = plot.indexAt(e.clientX - plot.svg.getBoundingClientRect().left);
         markAll(i);
-        const date = formatDate(view.dates[i], grain, true);
+        const date = formatDate(view.dates[i], grain, true) + (view.partial[i] ? " · partial" : "");
         tip.replaceChildren(...tooltipContent(panel, date, i, smoothedHeading));
         tip.hidden = false;
         const box = root.getBoundingClientRect();
