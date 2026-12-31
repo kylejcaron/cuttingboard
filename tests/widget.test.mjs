@@ -143,6 +143,23 @@ test("a view of two breakouts: shares, a ratio's total, focus and the shared axi
   assert.ok(usOrders.domain[0] < 0.25 && usOrders.domain[1] > 0.75);
 });
 
+test("a smoothed line stays inside the axis when the range starts after a spike", () => {
+  const spiked = {
+    by: [],
+    columns: ["orders"],
+    grains: {
+      day: {
+        dates: ["2026-06-01", "2026-06-02", "2026-06-03"],
+        series: [{ key: [], values: { orders: [100, 2, 2] } }],
+      },
+    },
+  };
+  const smoothed = { ...state, measures: ["orders"], ...slots("", "", ""), smooth: true, smooth_window: 2 };
+  const [panel] = buildView(spec, spiked, smoothed, [1, 2]).panels;
+  assert.deepEqual(panel.lines[0].smoothed, [51, 2]);
+  assert.ok(panel.domain[1] > 51, String(panel.domain));
+});
+
 test("values containing a separator stay separate lines", () => {
   const odd = {
     ...spec,

@@ -434,7 +434,8 @@ function buildView(spec, data, state, [from, to]) {
     }),
   );
 
-  // Y domains come from the raw lines: per panel, or per measure with a shared axis.
+  // Y domains cover every line drawn, raw and smoothed: per panel, or per measure with a shared axis.
+  // A smoothing window can reach back before the selection, so it can leave the raw values' range.
   // A log axis has no zero, so it wins over `include_zero`.
   const log = state.log_scale;
   const includeZero = state.include_zero && !log;
@@ -443,10 +444,13 @@ function buildView(spec, data, state, [from, to]) {
     let hi = -Infinity;
     for (const panel of group) {
       for (const line of panel.lines) {
-        for (const v of line.values) {
-          if (v == null || (log && v <= 0)) continue;
-          if (v < lo) lo = v;
-          if (v > hi) hi = v;
+        for (const values of [line.values, line.colored && line.smoothed]) {
+          if (!values) continue;
+          for (const v of values) {
+            if (v == null || (log && v <= 0)) continue;
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+          }
         }
       }
     }
