@@ -68,6 +68,9 @@ test("a value is shown short, and never as zero when it is not", () => {
   const rows = [
     // [value, format, shown]
     [0, "number", "0"],
+    [0.00004, "percent", "0.004%"],
+    [0.0006, "percent", "0.1%"],
+    [0, "percent", "0.0%"],
     [0.004, "number", "0.004"],
     [0.0044, "number", "0.0044"],
     [0.05, "number", "0.05"],

@@ -87,14 +87,16 @@ const unitOf = (v) => UNITS.findLast(([unit]) => Math.abs(v) >= unit) ?? UNITS[0
 
 function formatValue(v, format) {
   if (v == null) return "–";
-  if (format === "percent") return (v * 100).toFixed(1) + "%";
+  // A small value is shown with two significant digits, so that it does not read as zero.
+  const twoDigits = (n) => n.toLocaleString("en-US", { maximumSignificantDigits: 2 });
+  if (format === "percent") {
+    const p = v * 100;
+    return (p !== 0 && Math.abs(p) < 0.05 ? twoDigits(p) : p.toFixed(1)) + "%";
+  }
   const sign = v < 0 ? "-" : "";
   const money = format === "currency" ? "$" : "";
   const a = Math.abs(v);
-  // Below 1 (currency: below a cent), two significant digits, so that a small value is not shown as zero.
-  if (a > 0 && a < (money ? 0.01 : 1)) {
-    return sign + money + a.toLocaleString("en-US", { maximumSignificantDigits: 2 });
-  }
+  if (a > 0 && a < (money ? 0.01 : 1)) return sign + money + twoDigits(a);
   // The first unit that the value, once rounded, stays under 1000 of: 999,960 is 1.0M.
   for (const [unit, suffix] of UNITS) {
     const digits = unit > 1 ? 1 : money ? 2 : a < 10 && !Number.isInteger(a) ? 1 : 0;
