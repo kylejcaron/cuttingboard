@@ -92,17 +92,19 @@
 .cb-narrow .cb-map { max-width: none; }
 .cb-field-label { margin-bottom: 4px; color: var(--cb-muted); font-size: 12px; }
 .cb-field-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 30px; }
+/* Two groups side by side, or stacked with their controls aligned when they do not fit. */
 .cb-options {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-  min-height: 30px;
+  gap: 4px 28px;
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--cb-grid);
 }
-.cb-options .cb-field-label { margin: 0; }
+.cb-option-group { display: flex; min-width: 0; }
+.cb-option-group .cb-field-label { flex: none; width: 46px; margin: 0; line-height: 30px; }
+.cb-option-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; min-height: 30px; }
+.cb .cb-option-controls .cb-select { min-width: 0; }
 .cb .cb-check-label { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 13px; font-weight: 400; }
 
 .cb .cb-select,

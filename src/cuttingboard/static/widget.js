@@ -239,8 +239,9 @@ function formatDate(iso, grain = "day", weekday = false) {
   return weekday ? `${DAYS[d.getUTCDay()]} ${text}` : text;
 }
 
-function smoothingText(method, periods, grain, average = "average") {
-  return `${periods}-${grain} ${method === "ewm" ? "EWM" : average}`;
+// An EWM is always named; `mean` names the plain one where no "Rolling mean" stands beside it.
+function smoothingText(method, periods, grain, mean = "") {
+  return `${periods}-${grain} ${method === "ewm" ? "EWM" : mean}`.trimEnd();
 }
 
 // First and last index of the periods that have a day inside `range`; everything if `range` is empty
@@ -750,12 +751,12 @@ function render({ model, el }) {
   const measuresPick = dropdown("measures");
   measuresPick.classList.add("cb-wide");
   const smoothingPick = dropdown("smoothing");
-  const [smoothBox, smoothLabel] = checkbox("smooth", "Smooth");
+  const [smoothBox, smoothLabel] = checkbox("smooth", "Rolling mean");
   const [shareBox, shareLabel] = checkbox("share", "Share of total");
-  const [sharedYBox, sharedYLabel] = checkbox("shared_y", "Shared y axis");
+  const [sharedYBox, sharedYLabel] = checkbox("shared_y", "Shared");
   const [logBox, logLabel] = checkbox("log_scale", "Log scale", (on) => on && { include_zero: false });
   const [zeroBox, zeroLabel] = checkbox("include_zero", "Include zero");
-  const [incompleteBox, incompleteLabel] = checkbox("include_incomplete", "");
+  const [incompleteBox, incompleteLabel] = checkbox("include_incomplete", "Incomplete periods");
 
   const measuresField = field("Measures", measuresPick);
   const grainField = field("Grain", h("span", { class: "cb-seg" }, ...grainButtons));
@@ -810,6 +811,14 @@ function render({ model, el }) {
     return [row(group(measuresField, grainField), h("div", { class: "cb-group cb-map-group" }, map))];
   };
 
+  const optionGroup = (name, ...controls) =>
+    h(
+      "div",
+      { class: "cb-option-group", role: "group", "aria-label": name },
+      h("span", { class: "cb-field-label" }, name),
+      h("div", { class: "cb-option-controls" }, ...controls),
+    );
+
   const placement = h("div");
   const settings = h(
     "div",
@@ -818,14 +827,8 @@ function render({ model, el }) {
     h(
       "div",
       { class: "cb-options" },
-      h("span", { class: "cb-field-label" }, "Options"),
-      smoothLabel,
-      smoothingPick,
-      shareLabel,
-      sharedYLabel,
-      logLabel,
-      zeroLabel,
-      incompleteLabel,
+      optionGroup("Data", smoothLabel, smoothingPick, shareLabel, incompleteLabel),
+      optionGroup("Y axis", sharedYLabel, logLabel, zeroLabel),
     ),
   );
 
@@ -1155,7 +1158,6 @@ function render({ model, el }) {
     zeroBox.checked = model.get("include_zero");
     incompleteLabel.hidden = model.get("_data").grains[model.get("grain")].whole.every(Boolean);
     incompleteBox.checked = model.get("include_incomplete");
-    incompleteLabel.lastChild.data = `Incomplete ${model.get("grain")}s`;
   };
 
   const drawLegend = ({ coloured, focus, panels }) => {
@@ -1191,7 +1193,7 @@ function render({ model, el }) {
     const entries = [];
     if (drawn((line) => line.colored && line.smoothed?.some((v) => v != null))) {
       const method = model.get("smooth_method");
-      const text = smoothingText(method, model.get("smooth_window"), model.get("grain"), "rolling average");
+      const text = smoothingText(method, model.get("smooth_window"), model.get("grain"), "rolling mean");
       entries.push(key({ class: "cb-smoothed", style: "stroke: currentColor" }, text));
     }
     if (drawn((line) => line.reference)) entries.push(key({ class: "cb-total-key" }, "Total"));
@@ -1264,7 +1266,7 @@ function render({ model, el }) {
     const times = view.dates.map((iso) => Date.parse(iso));
     const grain = model.get("grain");
     const smoothedHeading = model.get("smooth")
-      ? smoothingText(model.get("smooth_method"), model.get("smooth_window"), grain, "avg")
+      ? smoothingText(model.get("smooth_method"), model.get("smooth_window"), grain, "mean")
       : null;
 
     const drawn = [];

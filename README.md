@@ -126,7 +126,7 @@ Each setting is an argument of `CuttingBoard` and an attribute with the same nam
 | `rows` | `""` | A breakout or `"measures"`. |
 | `columns` | `""` | A breakout or `"measures"`. |
 | `grain` | the table's own | `"day"`, `"week"` or `"month"`. |
-| `smooth` | `False` | `True` adds a dashed, smoothed line. |
+| `smooth` | `False` | `True` adds a dashed rolling mean. |
 | `smooth_method` | `"rolling"` | `"rolling"` or `"ewm"` (exponentially weighted mean). |
 | `smooth_window` | 7 days, 4 weeks or 3 months | A whole number of periods, 2 or more. |
 | `share` | `False` | `True` draws each line as a share of the total. |
@@ -173,7 +173,7 @@ A gap is a break in a line. It is not a zero. A point is a gap when:
 - the table has no rows for it, or every value behind it is empty;
 - a formula lacks a part or divides by zero.
 
-A week or month adds up the days it has, so missing days make it lower. A rolling average is empty wherever its window holds a gap.
+A week or month adds up the days it has, so missing days make it lower. A rolling mean is empty wherever its window holds a gap.
 
 A date with no rows at all is a gap only on a usual weekday: one with rows in at least half of the weeks that have any. So a Monday-to-Friday table has no weekend gaps.
 
