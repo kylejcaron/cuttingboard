@@ -225,7 +225,7 @@ test("a view of two breakouts: shares, a ratio's total, focus and the shared axi
   assert.ok(usOrders.domain[0] < 0.25 && usOrders.domain[1] > 0.75);
 });
 
-test("partial periods are left out of the drawing until asked for", () => {
+test("incomplete periods are left out of the drawing and the smoothing until asked for", () => {
   const weeks = {
     by: [],
     columns: ["orders"],
@@ -241,11 +241,27 @@ test("partial periods are left out of the drawing until asked for", () => {
     buildView(
       spec,
       weeks,
-      { ...state, measures: ["orders"], ...slots("", "", ""), grain: "week", include_incomplete, share: false, focus: [] },
+      {
+        ...state,
+        measures: ["orders"],
+        ...slots("", "", ""),
+        grain: "week",
+        smooth: true,
+        smooth_window: 2,
+        include_incomplete,
+        share: false,
+        focus: [],
+      },
       [0, 1],
     );
-  assert.deepEqual(view(false).panels[0].lines[0].values, [7, 5]);
-  assert.deepEqual(view(true).panels[0].lines[0].values, [2, 7]);
+  const drawn = [
+    [false, [7, 5], [null, 6], [false, false]],
+    [true, [2, 7], [null, 4.5], [true, false]],
+  ];
+  for (const [include, values, smoothed, incomplete] of drawn) {
+    const { panels, incomplete: marked } = view(include);
+    assert.deepEqual([panels[0].lines[0].values, panels[0].lines[0].smoothed, marked], [values, smoothed, incomplete]);
+  }
 });
 
 test("a smoothed line stays inside the axis when the range starts after a spike", () => {

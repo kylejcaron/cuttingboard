@@ -133,7 +133,7 @@ Each setting is an argument of `CuttingBoard` and an attribute with the same nam
 | `shared_y` | `True` | Whether charts share one y axis. |
 | `log_scale` | `False` | Logarithmic y axes. |
 | `include_zero` | `False` | Y axes start at zero. Not together with `log_scale`. |
-| `include_incomplete` | `False` | Draws a week or month cut short at either end, marked as partial. Shown only when there is one. |
+| `include_incomplete` | `False` | Draws a week or month cut short at either end of the table. The tick is shown only when there is one. |
 | `focus` | none | One value or a list, of the breakout that colours the lines. The rest turn gray. |
 | `date_range` | all dates | A start and end date, both included: dates or `YYYY-MM-DD` text. |
 | `title` | `""` (written for you) | Text. |

@@ -319,9 +319,9 @@ function isReady(data, spec, state) {
   );
 }
 
-// Positions of the periods drawn: the complete ones, unless partial ones are asked for.
-function drawnIndex(grain, includePartial) {
-  return grain.dates.map((_, i) => i).filter((i) => includePartial || grain.whole[i]);
+// Positions of the periods drawn: the complete ones, unless incomplete ones are asked for.
+function drawnIndex(grain, includeIncomplete) {
+  return grain.dates.map((_, i) => i).filter((i) => includeIncomplete || grain.whole[i]);
 }
 
 // Everything that is drawn: the layout, the series and the grid of panels. `data` must be ready.
@@ -495,7 +495,7 @@ function buildView(spec, data, state, [from, to]) {
     ...layout,
     allDates: dates,
     dates: cut(dates),
-    partial: cut(index.map((i) => !grain.whole[i])),
+    incomplete: cut(index.map((i) => !grain.whole[i])),
     sparkline: computed(measures[0], []).values,
     panels,
     columns,
@@ -534,7 +534,7 @@ function timeTicks(first, last, xAt, dayWidth, grain) {
   return ticks;
 }
 
-function drawPanel(panel, { times, partial, grain, width, height, left, showX, noName, toggleFocus }) {
+function drawPanel(panel, { times, grain, width, height, left, showX, noName, toggleFocus }) {
   const { measure, lines, domain, ticks, log } = panel;
   // A log chart needs room above its top tick for the word "log".
   const top = log ? 22 : 8;
@@ -556,14 +556,6 @@ function drawPanel(panel, { times, partial, grain, width, height, left, showX, n
   const xAt = (time) => left + ((time - first) / span) * plotWidth;
   const x = (i) => xAt(times[i]);
   const svg = s("svg", { width, height });
-
-  // A period the table stops short of is shaded, its band running to the midpoints of its neighbours.
-  partial.forEach((isPartial, i) => {
-    if (!isPartial) return;
-    const from = i > 0 ? (x(i - 1) + x(i)) / 2 : left;
-    const to = i < times.length - 1 ? (x(i) + x(i + 1)) / 2 : left + plotWidth;
-    svg.append(s("rect", { class: "cb-partial", x: from, y: top, width: to - from, height: bottom - top }));
-  });
 
   for (const [v, text] of ticks) {
     svg.append(
@@ -763,7 +755,7 @@ function render({ model, el }) {
   const [sharedYBox, sharedYLabel] = checkbox("shared_y", "Shared y axis");
   const [logBox, logLabel] = checkbox("log_scale", "Log scale", (on) => on && { include_zero: false });
   const [zeroBox, zeroLabel] = checkbox("include_zero", "Include zero");
-  const [incompleteBox, incompleteLabel] = checkbox("include_incomplete", "Include partial periods");
+  const [incompleteBox, incompleteLabel] = checkbox("include_incomplete", "");
 
   const measuresField = field("Measures", measuresPick);
   const grainField = field("Grain", h("span", { class: "cb-seg" }, ...grainButtons));
@@ -1163,6 +1155,7 @@ function render({ model, el }) {
     zeroBox.checked = model.get("include_zero");
     incompleteLabel.hidden = model.get("_data").grains[model.get("grain")].whole.every(Boolean);
     incompleteBox.checked = model.get("include_incomplete");
+    incompleteLabel.lastChild.data = `Incomplete ${model.get("grain")}s`;
   };
 
   const drawLegend = ({ coloured, focus, panels }) => {
@@ -1304,7 +1297,6 @@ function render({ model, el }) {
     const cards = panels.flatMap((panel, n) => {
       const plot = drawPanel(panel, {
         times,
-        partial: view.partial,
         grain,
         width,
         height,
@@ -1317,7 +1309,7 @@ function render({ model, el }) {
       plot.svg.addEventListener("pointermove", (e) => {
         const i = plot.indexAt(e.clientX - plot.svg.getBoundingClientRect().left);
         markAll(i);
-        const date = formatDate(view.dates[i], grain, true) + (view.partial[i] ? " · partial" : "");
+        const date = formatDate(view.dates[i], grain, true) + (view.incomplete[i] ? " · incomplete" : "");
         tip.replaceChildren(...tooltipContent(panel, date, i, smoothedHeading));
         tip.hidden = false;
         const box = root.getBoundingClientRect();

@@ -49,7 +49,7 @@ class _Grain(NamedTuple):
     periods: dict[str, str]
     """Period to its last day (itself in a weekly table), in order, with or without rows."""
     whole: frozenset[str]
-    """The periods the table does not stop short of at either end; the others are partial."""
+    """The periods the table does not stop short of at either end; the others are incomplete."""
 
 
 def _months_apart(first: date, last: date) -> int:

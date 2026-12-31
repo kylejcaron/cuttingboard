@@ -274,8 +274,8 @@ class CuttingBoard(anywidget.AnyWidget):
     include_zero
         Whether y axes start at zero; not together with `log_scale`. Default False.
     include_incomplete
-        Whether to draw the partial periods at either end of the table, which are
-        marked as incomplete. Default False: only complete periods are drawn.
+        Whether to draw a week or month cut short at either end of the table.
+        Default False: only complete ones are drawn.
     focus
         Values of the breakout that colours the lines; the others are grayed.
         Default ``()``: all in colour, as with None.

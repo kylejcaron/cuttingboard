@@ -148,7 +148,7 @@ def test_missing_values_are_skipped_and_never_zero(make):
     assert week[("(missing)",)] == [7, None]
 
 
-def test_cut_short_periods_are_kept_and_marked_partial(make):
+def test_cut_short_periods_are_kept_and_marked(make):
     days = _days(date(2026, 5, 2), date(2026, 7, 31))
     grains = _cube(make({"date": days, "orders": [1] * len(days)})).view([], ["orders"])["grains"]
     assert grains["week"]["whole"] == [False, *[True] * 12, False]
