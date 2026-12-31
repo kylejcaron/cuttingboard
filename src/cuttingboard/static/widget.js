@@ -81,13 +81,9 @@ function niceTicks(lo, hi) {
   }
 }
 
-function unitOf(v) {
-  const a = Math.abs(v);
-  if (a >= 1e9) return [1e9, "B"];
-  if (a >= 1e6) return [1e6, "M"];
-  if (a >= 1e3) return [1e3, "k"];
-  return [1, ""];
-}
+const UNITS = [[1, ""], [1e3, "k"], [1e6, "M"], [1e9, "B"], [1e12, "T"]];
+
+const unitOf = (v) => UNITS.findLast(([unit]) => Math.abs(v) >= unit) ?? UNITS[0];
 
 function formatValue(v, format) {
   if (v == null) return "–";
@@ -95,10 +91,16 @@ function formatValue(v, format) {
   const sign = v < 0 ? "-" : "";
   const money = format === "currency" ? "$" : "";
   const a = Math.abs(v);
-  const [unit, suffix] = unitOf(a);
-  let digits = 1;
-  if (unit === 1) digits = money ? 2 : a < 10 && !Number.isInteger(a) ? 1 : 0;
-  return sign + money + (a / unit).toFixed(digits) + suffix;
+  // Below 1 (currency: below a cent), two significant digits, so that a small value is not shown as zero.
+  if (a > 0 && a < (money ? 0.01 : 1)) {
+    return sign + money + a.toLocaleString("en-US", { maximumSignificantDigits: 2 });
+  }
+  // The first unit that the value, once rounded, stays under 1000 of: 999,960 is 1.0M.
+  for (const [unit, suffix] of UNITS) {
+    const digits = unit > 1 ? 1 : money ? 2 : a < 10 && !Number.isInteger(a) ? 1 : 0;
+    const text = (a / unit).toFixed(digits);
+    if (Number(text) < 1000 || suffix === "T") return sign + money + text + suffix;
+  }
 }
 
 // Tick labels take as many decimals as the step needs.
@@ -127,6 +129,16 @@ function deoverlap(ys, bottom, gap = 15) {
     max = out[i] - gap;
   }
   return out;
+}
+
+// The labels to keep when not all fit, `gap` pixels apart, in `room` pixels between the first and last
+// centre: focused lines first, then coloured ones, in their order.
+function fitLabels(ends, room, gap = 15) {
+  const most = Math.floor(room / gap) + 1;
+  if (ends.length <= most) return ends;
+  const rank = ({ line }) => (line.focused ? 0 : line.colored ? 1 : 2);
+  const kept = new Set([...ends].sort((a, b) => rank(a) - rank(b)).slice(0, most));
+  return ends.filter((end) => kept.has(end));
 }
 
 // The one place that maps a value to a pixel; null for values that cannot be drawn.
@@ -437,15 +449,17 @@ function buildView(spec, data, state, [from, to]) {
       }
     }
     if (lo > hi) return log ? [1, 10] : [0, 1];
-    if (log) {
-      const pad = Math.log10(hi / lo) * 0.08 || 0.04;
-      return [lo / 10 ** pad, hi * 10 ** pad];
-    }
-    if (includeZero) {
+    if (includeZero && !log) {
       lo = Math.min(lo, 0);
       hi = Math.max(hi, 0);
     }
-    const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.08 || 1;
+    // Float noise is no spread: ticks cannot be placed in a range that narrow.
+    const flat = hi - lo <= 1e-9 * Math.max(Math.abs(lo), Math.abs(hi));
+    if (log) {
+      const pad = flat ? 0.04 : Math.log10(hi / lo) * 0.08;
+      return [lo / 10 ** pad, hi * 10 ** pad];
+    }
+    const pad = (flat ? Math.abs(hi) * 0.08 : (hi - lo) * 0.08) || 1;
     return [lo - pad, hi + pad];
   };
   const groups = state.shared_y
@@ -511,13 +525,13 @@ function drawPanel(panel, { times, grain, width, height, left, showX, noName, to
   const top = log ? 22 : 8;
   const bottom = height - (showX ? 22 : 8);
   const y = yScale(domain, [top, bottom], log);
-  const ends = (panel.labels ? lines.filter((line) => !line.context) : [])
+  const labelled = (panel.labels ? lines.filter((line) => !line.context) : [])
     .map((line) => ({ line, value: line.values.findLast((v) => y(v) != null) }))
-    .filter((end) => end.value != null)
-    .map((end) => {
-      const formatted = formatValue(end.value, measure.shownFormat);
-      return { ...end, text: noName ? formatted : `${end.line.name} ${formatted}` };
-    });
+    .filter((end) => end.value != null);
+  const ends = fitLabels(labelled, bottom - top).map((end) => {
+    const formatted = formatValue(end.value, measure.shownFormat);
+    return { ...end, text: noName ? formatted : `${end.line.name} ${formatted}` };
+  });
   // The right margin fits the longest end label.
   const labelWidth = Math.max(0, ...ends.map((end) => end.text.length)) * 6.8 + 14;
   const right = panel.labels ? Math.min(Math.max(60, labelWidth), width * 0.45) : 14;
@@ -1346,5 +1360,5 @@ function render({ model, el }) {
   };
 }
 
-export { evaluate, smooth, niceTicks, logTicks, deoverlap, selection, repairSlots, assignSlot, isReady, buildView, timeTicks };
+export { evaluate, formatValue, smooth, niceTicks, logTicks, deoverlap, fitLabels, selection, repairSlots, assignSlot, isReady, buildView, timeTicks };
 export default { render };

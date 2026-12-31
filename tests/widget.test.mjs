@@ -7,6 +7,8 @@ import {
   buildView,
   deoverlap,
   evaluate,
+  fitLabels,
+  formatValue,
   isReady,
   logTicks,
   niceTicks,
@@ -60,6 +62,44 @@ test("ticks and label spacing", () => {
   assert.deepEqual(logTicks(1, 50), [1, 2, 5, 10, 20, 50]);
   assert.deepEqual(logTicks(1, 100), [1, 10, 100]);
   assert.deepEqual(deoverlap([100, 98, 20], 105), [105, 90, 20]);
+});
+
+test("a value is shown short, and never as zero when it is not", () => {
+  const rows = [
+    // [value, format, shown]
+    [0, "number", "0"],
+    [0.004, "number", "0.004"],
+    [0.0044, "number", "0.0044"],
+    [0.05, "number", "0.05"],
+    [-0.04, "number", "-0.04"],
+    [1.25, "number", "1.3"],
+    [999.6, "number", "1.0k"],
+    [999960, "number", "1.0M"],
+    [-2.5e12, "number", "-2.5T"],
+    [0.004, "currency", "$0.004"],
+    [0.05, "currency", "$0.05"],
+    [999.999, "currency", "$1.0k"],
+    [999960000, "currency", "$1.0B"],
+  ];
+  for (const [value, format, shown] of rows) assert.equal(formatValue(value, format), shown, `${value} ${format}`);
+});
+
+test("end labels that do not all fit: focused lines first, then coloured ones, in their order", () => {
+  const gray = { name: "gray" };
+  const a = { name: "a", colored: true };
+  const b = { name: "b", colored: true };
+  const focused = { name: "f", colored: true, focused: true };
+  const ends = [gray, a, b, focused].map((line) => ({ line }));
+  const rows = [
+    // [pixels from the first label's centre to the last's, names kept]
+    [45, ["gray", "a", "b", "f"]],
+    [44, ["a", "b", "f"]],
+    [15, ["a", "f"]],
+    [0, ["f"]],
+  ];
+  for (const [room, names] of rows) {
+    assert.deepEqual(fitLabels(ends, room).map((end) => end.line.name), names, String(room));
+  }
 });
 
 test("a single period is labelled, whatever its weekday", () => {
@@ -201,6 +241,22 @@ test("a smoothed ratio is the ratio of the smoothed parts", () => {
   const [line] = buildView(spec, sums, smoothed, [0, 1]).panels[0].lines;
   // The ratios are 0.1 and 0.3, whose mean is 0.2; the mean parts are 5 and 20.
   assert.deepEqual(line.smoothed, [null, 0.25]);
+});
+
+test("a flat series with float noise gets a finite axis", () => {
+  const dates = Array.from({ length: 21 }, (_, i) => `2026-06-${String(i + 1).padStart(2, "0")}`);
+  const flat = {
+    by: [],
+    columns: ["orders"],
+    grains: { day: { dates, series: [{ key: [], values: { orders: dates.map(() => 1.1) } }] } },
+  };
+  const smoothed = { ...state, measures: ["orders"], ...slots("", "", ""), smooth: true, focus: [] };
+  for (const log_scale of [false, true]) {
+    const [panel] = buildView(spec, flat, { ...smoothed, log_scale }, [0, 20]).panels;
+    const [lo, hi] = panel.domain;
+    assert.ok(lo < 1.09 && hi > 1.11 && Number.isFinite(hi - lo), String(panel.domain));
+    assert.ok(panel.ticks.length >= 1 && panel.ticks.length <= 5, String(panel.ticks));
+  }
 });
 
 test("values containing a separator stay separate lines", () => {
