@@ -5,9 +5,9 @@ from __future__ import annotations
 import calendar
 import itertools
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 import narwhals as nw
 
@@ -24,6 +24,12 @@ def _month(day: date) -> tuple[date, date]:
     return day.replace(day=1), day.replace(day=calendar.monthrange(day.year, day.month)[1])
 
 
+def _is_yes_no(column: nw.Series) -> bool:
+    """Whether a column of Python objects holds only True, False and nulls."""
+    values = column.drop_nulls().to_list()
+    return bool(values) and all(isinstance(value, bool) for value in values)
+
+
 def _date(value: object, column: str) -> date:
     try:
         return date.fromisoformat(str(value)[:10])
@@ -34,38 +40,57 @@ def _date(value: object, column: str) -> date:
         ) from None
 
 
-def _period_labels(days: list[date]) -> dict[str, dict[date, str | None]]:
-    """For each grain on offer, the period each date is drawn in; None leaves the date out.
+class _Grain(NamedTuple):
+    """One grain on offer: its periods, and the period each date of the table falls in."""
 
-    Parameters
-    ----------
-    days
-        The distinct dates of the table, in order.
-    """
-    months = {(day.year, day.month) for day in days}
-    if len(days) > 1 and len(months) == len(days):
-        return {"month": {day: day.replace(day=1).isoformat() for day in days}}
-    if len(days) > 1 and all((day - days[0]).days % 7 == 0 for day in days):
-        return {"week": {day: day.isoformat() for day in days}}
+    labels: Mapping[date, str | None]
+    """Date to the first day of its period; None leaves the date out."""
+    periods: dict[str, str]
+    """First to last day of every period drawn, in order, with or without rows."""
 
-    grains: dict[str, dict[date, str | None]] = {"day": {day: day.isoformat() for day in days}}
+
+def _months_apart(first: date, last: date) -> int:
+    return (last.year - first.year) * 12 + last.month - first.month
+
+
+def _grains(days: list[date]) -> dict[str, _Grain]:
+    """Find the grains on offer for the distinct dates of a table, given in order."""
     first, last = days[0], days[-1]
+    if len(days) > 1 and len({(day.year, day.month) for day in days}) == len(days):
+        step = math.gcd(*(_months_apart(first, day) for day in days))
+        labels = {day: day.replace(day=1).isoformat() for day in days}
+        periods = {}
+        for months in range(0, _months_apart(first, last) + 1, step):
+            year, month = divmod(first.month - 1 + months, 12)
+            start, end = _month(date(first.year + year, month + 1, 1))
+            periods[start.isoformat()] = end.isoformat()
+        return {"month": _Grain(labels, periods)}
+
+    step = math.gcd(*((day - first).days for day in days)) or 1
+    steps = [first + timedelta(i) for i in range(0, (last - first).days + 1, step)]
+    if len(days) > 1 and step % 7 == 0:
+        dates = {day: day.isoformat() for day in steps}
+        return {"week": _Grain({day: dates[day] for day in days}, {d: d for d in dates.values()})}
+
     weekdays = {day.weekday() for day in days}
+    dates = [day.isoformat() for day in steps if day.weekday() in weekdays]
+    grains = {"day": _Grain({day: day.isoformat() for day in days}, {day: day for day in dates})}
     for grain, period in (("week", _week), ("month", _month)):
-        labels: dict[date, str | None] = {}
-        whole: dict[date, str | None] = {}
-        for day in days:
-            start, end = period(day)
-            if start not in whole:
-                # Partial if the table stops short of a day it would have had a row for.
-                short = any(
-                    other.weekday() in weekdays and not first <= other <= last
-                    for other in (start + timedelta(i) for i in range((end - start).days + 1))
-                )
-                whole[start] = None if short else start.isoformat()
-            labels[day] = whole[start]
-        if sum(label is not None for label in whole.values()) >= 2:
-            grains[grain] = labels
+        periods = {}
+        start, end = period(first)
+        while start <= last:
+            # Partial if the table stops short of a day it would have had a row for.
+            short = any(
+                other.weekday() in weekdays and not first <= other <= last
+                for other in (start + timedelta(i) for i in range((end - start).days + 1))
+            )
+            if not short:
+                periods[start.isoformat()] = end.isoformat()
+            start, end = period(end + timedelta(1))
+        if len(periods) >= 2:
+            starts = {day: period(day)[0].isoformat() for day in days}
+            labels = {day: label if label in periods else None for day, label in starts.items()}
+            grains[grain] = _Grain(labels, periods)
     return grains
 
 
@@ -80,7 +105,7 @@ class Cube:
         The date column.
     breakouts
         The dimension columns on offer. None takes every text, category and yes/no
-        column that is neither the date nor a measure.
+        column that is neither the date nor a measure. One name may be given as text.
     components
         The measure columns to sum. The first one orders the breakout values.
 
@@ -99,7 +124,7 @@ class Cube:
         data: Any,
         *,
         time: str,
-        breakouts: Sequence[str] | None,
+        breakouts: str | Sequence[str] | None,
         components: Sequence[str],
     ) -> None:
         table = nw.from_native(data, eager_only=True)
@@ -110,8 +135,13 @@ class Cube:
                 for name, dtype in table.schema.items()
                 if name != time
                 and name not in self._components
-                and isinstance(dtype, _BREAKOUT_TYPES)
+                and (
+                    isinstance(dtype, _BREAKOUT_TYPES)
+                    or (dtype == nw.Object and _is_yes_no(table[name]))
+                )
             ]
+        elif isinstance(breakouts, str):
+            names = [breakouts]
         else:
             names = list(dict.fromkeys(breakouts))
         self._check(table, time, names)
@@ -138,8 +168,9 @@ class Cube:
         stamps = frame["t"].to_list()
         days = {stamp: _date(stamp, time) for stamp in set(stamps)}
         distinct = sorted(set(days.values()))
-        labels = _period_labels(distinct)
-        self.grains = list(labels)
+        grains = _grains(distinct)
+        self.grains = list(grains)
+        self._periods = {grain: found.periods for grain, found in grains.items()}
         self.dates = [distinct[0].isoformat(), distinct[-1].isoformat()]
 
         text = [
@@ -158,9 +189,9 @@ class Cube:
         ]
         periods = [
             nw.new_series(
-                grain, [label[days[stamp]] for stamp in stamps], nw.String, backend=backend
+                grain, [found.labels[days[stamp]] for stamp in stamps], nw.String, backend=backend
             )
-            for grain, label in labels.items()
+            for grain, found in grains.items()
         ]
         self._frame = frame.with_columns(*text, *periods)
 
@@ -207,7 +238,8 @@ class Cube:
         Returns
         -------
         dict
-            ``{by, columns, grains}``, where each grain holds its ``dates`` and one
+            ``{by, columns, grains}``, where each grain holds the first and last day of
+            its periods as ``dates`` and ``ends``, and one
             series of values per combination of the `by` breakouts and their totals.
             None in a key means summed over that breakout; None as a value is a gap.
         """
@@ -228,7 +260,7 @@ class Cube:
         grains = {}
         for grain in self.grains:
             rows = self._frame.filter(~nw.col(grain).is_null()) if grains else self._frame
-            dates = sorted(set(rows[grain].to_list()))
+            dates = list(self._periods[grain])
             position = {day: i for i, day in enumerate(dates)}
             series: dict[tuple[str | None, ...], list[list[float | None]]] = {
                 key: [[None] * len(dates) for _ in indices] for key in keys
@@ -263,6 +295,7 @@ class Cube:
                 )
             grains[grain] = {
                 "dates": dates,
+                "ends": list(self._periods[grain].values()),
                 "series": [
                     {"key": list(key), "values": dict(zip(columns, series[key], strict=True))}
                     for key in keys

@@ -152,6 +152,8 @@ def test_several_measures_are_given_a_free_slot(slots, placed):
         ({"grain": "hour"}, "'week'"),
         ({"smooth_method": "mean"}, "'rolling'"),
         ({"smooth_window": 1}, "2 or more"),
+        ({"smooth_window": "7"}, "2 or more"),
+        ({"smooth_window": 3.5}, "2 or more"),
         ({"date_range": ["2026-06-09", "2026-06-02"]}, "2026-06-14"),
         ({"log_scale": True, "include_zero": True}, "include_zero=False"),
         ({"labels": {"refunds": "Refunds"}}, "refunds"),

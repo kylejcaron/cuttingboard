@@ -97,6 +97,8 @@ def test_every_cut_is_a_group_by_sum(make):
         assert data["by"] == sorted(by, reverse=True)  # the table's order: platform first
         assert data["grains"]["day"]["dates"][:2] == ["2026-06-01", "2026-06-02"]
         assert data["grains"]["week"]["dates"] == ["2026-06-01", "2026-06-08"]
+        assert data["grains"]["week"]["ends"] == ["2026-06-07", "2026-06-14"]
+        assert data["grains"]["day"]["ends"] == data["grains"]["day"]["dates"]
         for grain, column in (("day", 0), ("week", 1)):
             first = {key: values["orders"][0] for key, values in _series(data, grain).items()}
             assert first == {key: pair[column] for key, pair in sums.items()}
@@ -120,6 +122,8 @@ def test_missing_values_are_skipped_and_never_zero(make):
             ios = [1.0, 3.0]
         if day == date(2026, 6, 6):
             web = [math.nan]
+        if day == date(2026, 6, 8):
+            web = [math.inf]
         rows += [(day, "ios", value) for value in ios] + [(day, "web", value) for value in web]
     days, platforms, orders = (list(column) for column in zip(*rows, strict=True))
     data = _cube(make({"date": days, "platform": platforms, "orders": orders})).view(
@@ -133,7 +137,8 @@ def test_missing_values_are_skipped_and_never_zero(make):
     assert day[(None,)] == [2, 7, 1, 10, 6, 1, 3]
     week = {key: values["orders"] for key, values in _series(data, "week").items()}
     assert week[("ios",)] == [13, 7]
-    assert week[("web",)] == [10, 14]
+    assert week[("web",)] == [10, None]
+    assert _series(data, "day")[("web",)]["orders"][7] is None
     assert week[("(missing)",)] == [7, None]
 
 
@@ -212,6 +217,86 @@ def test_grains_and_periods_follow_the_dates(make, days, expected):
             assert len(found["dates"]) == periods
         else:
             assert (found["dates"], found["series"][0]["values"]["orders"]) == periods
+
+
+@pytest.mark.parametrize(
+    ("days", "grain", "dates", "ends", "orders"),
+    [
+        pytest.param(
+            [d for d in _days(date(2026, 6, 1), date(2026, 6, 14)) if not 4 <= d.day <= 6],
+            "day",
+            [str(d) for d in _days(date(2026, 6, 1), date(2026, 6, 14))],
+            [str(d) for d in _days(date(2026, 6, 1), date(2026, 6, 14))],
+            [1, 1, 1, None, None, None, 1, 1, 1, 1, 1, 1, 1, 1],
+            id="days missing",
+        ),
+        pytest.param(
+            [
+                *_days(date(2026, 6, 1), date(2026, 6, 7)),
+                *_days(date(2026, 6, 15), date(2026, 6, 21)),
+            ],
+            "week",
+            ["2026-06-01", "2026-06-08", "2026-06-15"],
+            ["2026-06-07", "2026-06-14", "2026-06-21"],
+            [7, None, 7],
+            id="a whole week missing",
+        ),
+        pytest.param(
+            [d for d in _days(date(2026, 6, 1), date(2026, 6, 12)) if d.weekday() < 5],
+            "day",
+            [f"2026-06-{n:02}" for n in (1, 2, 3, 4, 5, 8, 9, 10, 11, 12)],
+            [f"2026-06-{n:02}" for n in (1, 2, 3, 4, 5, 8, 9, 10, 11, 12)],
+            [1] * 10,
+            id="weekends never used",
+        ),
+        pytest.param(
+            [date(2026, 6, 7), date(2026, 6, 14), date(2026, 6, 28)],
+            "week",
+            ["2026-06-07", "2026-06-14", "2026-06-21", "2026-06-28"],
+            ["2026-06-07", "2026-06-14", "2026-06-21", "2026-06-28"],
+            [1, 1, None, 1],
+            id="a week missing from a weekly table",
+        ),
+        pytest.param(
+            [date(2026, month, 1) for month in (1, 2, 5, 6)],
+            "month",
+            [f"2026-{month:02}-01" for month in range(1, 7)],
+            ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30", "2026-05-31", "2026-06-30"],
+            [1, 1, None, None, 1, 1],
+            id="months missing",
+        ),
+        pytest.param(
+            [date(2026, month, 1) for month in (1, 4, 7, 10)],
+            "month",
+            ["2026-01-01", "2026-04-01", "2026-07-01", "2026-10-01"],
+            ["2026-01-31", "2026-04-30", "2026-07-31", "2026-10-31"],
+            [1, 1, 1, 1],
+            id="quarterly",
+        ),
+    ],
+)
+def test_dates_missing_from_the_table_are_gaps(make, days, grain, dates, ends, orders):
+    found = _cube(make({"date": days, "orders": [1] * len(days)})).view([], ["orders"])
+    found = found["grains"][grain]
+    assert (found["dates"], found["ends"]) == (dates, ends)
+    assert found["series"][0]["values"]["orders"] == orders
+
+
+def test_one_breakout_can_be_named_without_a_list():
+    table = _polars({"date": [date(2026, 6, 1)], "platform": ["ios"], "orders": [1]})
+    assert _cube(table, breakouts="platform").breakouts == {"platform": ["ios"]}
+
+
+def test_a_pandas_object_column_of_yes_and_no_is_a_breakout():
+    table = pd.DataFrame(
+        {
+            "date": [date(2026, 6, 1)] * 3,
+            "paid": pd.Series([True, False, None], dtype=object),
+            "tags": pd.Series([["a"], True, None], dtype=object),
+            "orders": [1, 2, 4],
+        }
+    )
+    assert _cube(table).breakouts == {"paid": ["(missing)", "False", "True"]}
 
 
 def test_breakouts_are_text_category_and_yes_no_columns_unless_named(make):

@@ -114,8 +114,9 @@ def check_settings(settings: dict, spec: dict) -> None:
         raise ValueError(
             f"smooth_method must be one of {_options(_METHODS)}; got {settings['smooth_method']!r}"
         )
-    if settings["smooth_window"] < 2:
-        raise ValueError(f"smooth_window must be 2 or more; got {settings['smooth_window']!r}")
+    window = settings["smooth_window"]
+    if not isinstance(window, int) or window < 2:
+        raise ValueError(f"smooth_window must be a whole number, 2 or more; got {window!r}")
     if settings["log_scale"] and settings["include_zero"]:
         raise ValueError("a log scale has no zero: set log_scale=False or include_zero=False")
 
@@ -218,7 +219,8 @@ class CuttingBoard(anywidget.AnyWidget):
         Default ``"date"``.
     breakouts
         The dimension columns on offer. Default None: every text, category or yes/no
-        column that is not the date and not used by a metric.
+        column that is not the date and not used by a metric. One name may be given
+        as text.
     labels
         Display names for columns and metrics, ``{name: text}``. Default None: the
         name with spaces for underscores, capitalised.
@@ -304,7 +306,7 @@ class CuttingBoard(anywidget.AnyWidget):
         *,
         metrics: str | Metric | Sequence[str | Metric],
         time: str = "date",
-        breakouts: Sequence[str] | None = None,
+        breakouts: str | Sequence[str] | None = None,
         labels: Mapping[str, str] | None = None,
         measures: str | Sequence[str] | None = None,
         lines: str = "",
