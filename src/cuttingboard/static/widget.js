@@ -26,16 +26,14 @@ function smooth(values, kind, window) {
       return sum / window;
     });
   }
-  if (kind === "ewm") {
-    const alpha = 2 / (window + 1);
-    let mean = null;
-    return values.map((v) => {
-      if (v == null) return null;
-      mean = mean == null ? v : alpha * v + (1 - alpha) * mean;
-      return mean;
-    });
-  }
-  return values;
+  // Otherwise "ewm".
+  const alpha = 2 / (window + 1);
+  let mean = null;
+  return values.map((v) => {
+    if (v == null) return null;
+    mean = mean == null ? v : alpha * v + (1 - alpha) * mean;
+    return mean;
+  });
 }
 
 const finite = (v) => (Number.isFinite(v) ? v : null);
@@ -220,18 +218,18 @@ function smoothingText(method, periods, grain, average = "average") {
   return `${periods}-${grain} ${method === "ewm" ? "EWM" : average}`;
 }
 
-// First and last index of the dates inside `range`; everything if that leaves fewer than 2.
-function selection(dates, range) {
-  const [start, end] = range;
-  const from = dates.findIndex((d) => d >= start);
+// First and last index of the periods that have a day inside `range`; everything if `range` is empty
+// or no period does. `dates` and `ends` hold the first and last day of each period.
+function selection(dates, ends, [start, end]) {
+  const from = ends.findIndex((d) => d >= start);
   const to = dates.findLastIndex((d) => d <= end);
-  return from >= 0 && to - from >= 1 ? [from, to] : [0, dates.length - 1];
+  return from >= 0 && to >= from ? [from, to] : [0, dates.length - 1];
 }
 
 // "A", "A and B" or "A + N more".
 function listLabel([a, b, ...rest]) {
   if (rest.length) return `${a.label} + ${rest.length + 1} more`;
-  return b ? `${a.label} and ${b.label}` : (a?.label ?? "");
+  return b ? `${a.label} and ${b.label}` : a.label;
 }
 
 // A measure that is one column as it is adds up, so it can be a share; a formula cannot.
@@ -262,13 +260,11 @@ function layoutOf(spec, state) {
   const coloured = breakoutByName.get(colouredBreakout(slots));
   const rowBreakout = breakoutByName.get(slots.rows);
   const columnBreakout = breakoutByName.get(slots.columns);
-  const focus = coloured ? state.focus.filter((v) => coloured.values.includes(v)) : [];
   // Two breakouts across the grid leave no total to take a share of.
   const canShare = placed.length > 0 && !(rowBreakout && columnBreakout);
 
   const measures = state.measures
     .map((name) => spec.measures.find((m) => m.name === name))
-    .filter(Boolean)
     .map((m) => {
       const additive = isAdditive(m);
       const shared = Boolean(state.share && canShare && additive);
@@ -280,7 +276,7 @@ function layoutOf(spec, state) {
     breakoutByName,
     placed,
     coloured,
-    focus,
+    focus: state.focus,
     measures,
     canShare,
     faceted: Boolean(rowBreakout || columnBreakout),
@@ -298,24 +294,13 @@ function isReady(data, spec, state) {
   );
 }
 
-// The series of each grain of a `_data`, by key; built once and kept as long as the grain is.
-const seriesMaps = new WeakMap();
-function seriesByKey(grain) {
-  let map = seriesMaps.get(grain);
-  if (!map) {
-    map = new Map(grain.series.map(({ key, values }) => [JSON.stringify(key), values]));
-    seriesMaps.set(grain, map);
-  }
-  return map;
-}
-
 // Everything that is drawn: the layout, the series and the grid of panels. `data` must be ready.
 function buildView(spec, data, state, [from, to]) {
   const layout = layoutOf(spec, state);
   const { slots, breakoutByName, placed, focus, measures } = layout;
   const grain = data.grains[state.grain];
   const { dates } = grain;
-  const series = seriesByKey(grain);
+  const series = new Map(grain.series.map(({ key, values }) => [JSON.stringify(key), values]));
   // Transforms run on the whole series; only then is it cut to the selected periods.
   const cut = (ys) => ys && ys.slice(from, to + 1);
   const lineBreakout = breakoutByName.get(slots.lines);
@@ -436,9 +421,8 @@ function buildView(spec, data, state, [from, to]) {
 
   // Y domains cover every line drawn, raw and smoothed: per panel, or per measure with a shared axis.
   // A smoothing window can reach back before the selection, so it can leave the raw values' range.
-  // A log axis has no zero, so it wins over `include_zero`.
   const log = state.log_scale;
-  const includeZero = state.include_zero && !log;
+  const includeZero = state.include_zero;
   const extent = (group) => {
     let lo = Infinity;
     let hi = -Infinity;
@@ -466,24 +450,28 @@ function buildView(spec, data, state, [from, to]) {
     const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.08 || 1;
     return [lo - pad, hi + pad];
   };
-  for (const panel of panels) {
-    const group = state.shared_y ? panels.filter((p) => p.measure === panel.measure) : [panel];
-    panel.domain = extent(group);
-    panel.log = log;
-    panel.includeZero = includeZero;
-    let ticks = log ? logTicks(...panel.domain) : [];
+  // Gives the panels of one measure the same y axis.
+  const setAxis = (measure, group) => {
+    const domain = extent(group);
+    let ticks = log ? logTicks(...domain) : [];
     // Each log tick takes its decimals from its own size; linear ticks share one step.
     const ownStep = ticks.length >= 2;
-    if (!ownStep) ticks = niceTicks(...panel.domain);
+    if (!ownStep) ticks = niceTicks(...domain);
     const step = ticks[1] - ticks[0];
-    panel.ticks = ticks.map((v) => [v, formatTick(v, panel.measure.shownFormat, ownStep ? v : step)]);
+    const labelled = ticks.map((v) => [v, formatTick(v, measure.shownFormat, ownStep ? v : step)]);
+    for (const panel of group) Object.assign(panel, { domain, log, includeZero, ticks: labelled });
+  };
+  if (state.shared_y) {
+    for (const measure of measures) setAxis(measure, panels.filter((p) => p.measure === measure));
+  } else {
+    for (const panel of panels) setAxis(panel.measure, [panel]);
   }
 
   return {
     ...layout,
     allDates: dates,
     dates: cut(dates),
-    sparkline: (measures.length && computed(measures[0], [])?.values) || [],
+    sparkline: computed(measures[0], []).values,
     panels,
     columns,
   };
@@ -561,7 +549,7 @@ function drawPanel(panel, { times, width, height, left, showX, noName, toggleFoc
     }
   }
 
-  const path = (values, attrs) => {
+  const path = (values, attrs, dotted = true) => {
     let d = "";
     let pen = "M";
     values.forEach((v, i) => {
@@ -571,6 +559,8 @@ function drawPanel(panel, { times, width, height, left, showX, noName, toggleFoc
         return;
       }
       d += `${pen}${x(i).toFixed(1)},${py.toFixed(1)}`;
+      // A stroke of no length, so that a value between two gaps is painted as a dot by its round cap.
+      if (pen === "M" && dotted) d += "h0";
       pen = "L";
     });
     return s("path", { class: "cb-line", d, ...attrs });
@@ -589,9 +579,10 @@ function drawPanel(panel, { times, width, height, left, showX, noName, toggleFoc
   // Smoothed lines go above every raw line, each on a background-coloured halo that cuts through them.
   for (const line of lines) {
     if (!line.colored || !line.smoothed) continue;
+    // No dot for a lone smoothed value: the halo's would paint over the raw value's.
     svg.append(
-      path(line.smoothed, { class: "cb-line cb-halo" }),
-      path(line.smoothed, { class: "cb-line cb-smoothed", style: `stroke: ${line.stroke}` }),
+      path(line.smoothed, { class: "cb-line cb-halo" }, false),
+      path(line.smoothed, { class: "cb-line cb-smoothed", style: `stroke: ${line.stroke}` }, false),
     );
   }
 
@@ -676,10 +667,9 @@ function render({ model, el }) {
     for (const [name, value] of Object.entries(values)) model.set(name, value);
     model.save_changes();
   };
-  const measureByName = new Map(spec.measures.map((m) => [m.name, m]));
   // The measure that plots one raw column of a formula.
   const partFor = (column) => spec.measures.find((m) => m.tree === column);
-  const selected = () => model.get("measures").filter((name) => measureByName.has(name));
+  const selected = () => model.get("measures");
 
   const breakoutByName = new Map(spec.breakouts.map((b) => [b.name, b]));
   const breakoutNames = spec.breakouts.map((b) => b.name);
@@ -1063,19 +1053,23 @@ function render({ model, el }) {
   let dragged = null; // [from, to] while dragging; the model is written on release
   let frame = 0;
 
-  const allDates = () => model.get("_data").grains[model.get("grain")].dates;
-  const currentRange = () => dragged ?? selection(allDates(), model.get("date_range"));
-  const writeRange = ([from, to]) => {
-    const dates = allDates();
-    const everything = from === 0 && to === dates.length - 1;
-    set({ date_range: everything ? [] : [dates[from], dates[to]] });
+  const periods = () => model.get("_data").grains[model.get("grain")];
+  const currentRange = () => {
+    if (dragged) return dragged;
+    const { dates, ends } = periods();
+    return selection(dates, ends, model.get("date_range"));
   };
-  // Keeps the handles in order, at least 2 periods apart, and inside the data.
+  const writeRange = ([from, to]) => {
+    const { dates, ends } = periods();
+    const everything = from === 0 && to === dates.length - 1;
+    set({ date_range: everything ? [] : [dates[from], ends[to]] });
+  };
+  // Keeps the handles in order (both may hold one period) and inside the data.
   const moveRange = (kind, [from, to], steps) => {
-    const last = allDates().length - 1;
+    const last = periods().dates.length - 1;
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-    if (kind === "start") return [clamp(from + steps, 0, to - 1), to];
-    if (kind === "end") return [from, clamp(to + steps, from + 1, last)];
+    if (kind === "start") return [clamp(from + steps, 0, to), to];
+    if (kind === "end") return [from, clamp(to + steps, from, last)];
     const shift = clamp(steps, -from, last - to);
     return [from + shift, to + shift];
   };
@@ -1083,7 +1077,7 @@ function render({ model, el }) {
   for (const [node, kind] of [[startHandle, "start"], [endHandle, "end"], [band, "band"]]) {
     let origin = null;
     node.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || allDates().length < 2) return;
+      if (e.button !== 0 || periods().dates.length < 2) return;
       e.preventDefault();
       node.setPointerCapture(e.pointerId);
       origin = { x: e.clientX, range: currentRange() };
@@ -1091,7 +1085,7 @@ function render({ model, el }) {
     node.addEventListener("pointermove", (e) => {
       if (!origin) return;
       // The handles' own width (10px each) is not part of the time scale.
-      const periodWidth = (track.clientWidth - 20) / (allDates().length - 1);
+      const periodWidth = (track.clientWidth - 20) / (periods().dates.length - 1);
       dragged = moveRange(kind, origin.range, Math.round((e.clientX - origin.x) / periodWidth));
       frame ||= requestAnimationFrame(() => {
         frame = 0;
@@ -1113,7 +1107,7 @@ function render({ model, el }) {
     if (kind === "band") continue;
     node.addEventListener("keydown", (e) => {
       const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
-      if (!step || allDates().length < 2) return;
+      if (!step || periods().dates.length < 2) return;
       e.preventDefault();
       writeRange(moveRange(kind, currentRange(), step));
     });
@@ -1200,8 +1194,8 @@ function render({ model, el }) {
     legend.hidden = !coloured && !entries.length;
   };
 
-  const drawRange = ({ allDates: dates, sparkline: total, measures }) => {
-    range.hidden = dates.length < 2 || !measures.length;
+  const drawRange = ({ allDates: dates, sparkline: total }) => {
+    range.hidden = dates.length < 2;
     if (range.hidden) return;
     const [from, to] = currentRange();
     const last = dates.length - 1;
@@ -1252,7 +1246,12 @@ function render({ model, el }) {
       node.style.left = `${left}px`;
       return left;
     };
-    endLabel.hidden = false;
+    // Both handles on one period: one label names it.
+    endLabel.hidden = start === end;
+    if (start === end) {
+      place(startLabel, (startCentre + endCentre) / 2);
+      return;
+    }
     const startLeft = place(startLabel, startCentre);
     const endLeft = place(endLabel, endCentre);
     if (endLeft - (startLeft + startLabel.offsetWidth) >= 8) return;

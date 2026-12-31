@@ -35,14 +35,30 @@ test("smoothing", () => {
   for (const [method, window, values, expected] of rows) assert.deepEqual(smooth(values, method, window), expected);
 });
 
-test("ticks, label spacing and the selected periods", () => {
+test("the selected periods are those overlapping the date range", () => {
+  const days = ["2026-06-01", "2026-06-02", "2026-06-03"];
+  const weeks = ["2026-06-01", "2026-06-08", "2026-06-15", "2026-06-22"];
+  const weekEnds = ["2026-06-07", "2026-06-14", "2026-06-21", "2026-06-28"];
+  const months = ["2026-05-01", "2026-06-01", "2026-07-01"];
+  const monthEnds = ["2026-05-31", "2026-06-30", "2026-07-31"];
+  const rows = [
+    // [first days, last days, range, first and last index]
+    [weeks, weekEnds, ["2026-06-03", "2026-06-20"], [0, 2]],
+    [months, monthEnds, ["2026-06-01", "2026-06-30"], [1, 1]],
+    [days, days, ["2026-06-02", "2026-06-02"], [1, 1]],
+    [days, days, ["2026-07-01", "2026-07-05"], [0, 2]],
+    [days, days, [], [0, 2]],
+  ];
+  for (const [dates, ends, range, expected] of rows) {
+    assert.deepEqual(selection(dates, ends, range), expected, JSON.stringify(range));
+  }
+});
+
+test("ticks and label spacing", () => {
   assert.deepEqual(niceTicks(0, 100), [0, 50, 100]);
   assert.deepEqual(logTicks(1, 50), [1, 2, 5, 10, 20, 50]);
   assert.deepEqual(logTicks(1, 100), [1, 10, 100]);
   assert.deepEqual(deoverlap([100, 98, 20], 105), [105, 90, 20]);
-  const dates = ["2026-06-01", "2026-06-02", "2026-06-03", "2026-06-04"];
-  assert.deepEqual(selection(dates, ["2026-06-02", "2026-06-03"]), [1, 2]);
-  assert.deepEqual(selection(dates, ["2026-06-04", "2026-06-04"]), [0, 3]);
 });
 
 test("every slot case repairs to the layout Python accepts", () => {
@@ -154,10 +170,22 @@ test("a smoothed line stays inside the axis when the range starts after a spike"
       },
     },
   };
-  const smoothed = { ...state, measures: ["orders"], ...slots("", "", ""), smooth: true, smooth_window: 2 };
+  const smoothed = { ...state, measures: ["orders"], ...slots("", "", ""), smooth: true, smooth_window: 2, focus: [] };
   const [panel] = buildView(spec, spiked, smoothed, [1, 2]).panels;
   assert.deepEqual(panel.lines[0].smoothed, [51, 2]);
   assert.ok(panel.domain[1] > 51, String(panel.domain));
+});
+
+test("a smoothed ratio is the ratio of the smoothed parts", () => {
+  const sums = {
+    by: [],
+    columns: ["orders", "sessions"],
+    grains: { day: { dates: data.grains.day.dates, series: [series([], [1, 9], [10, 30])] } },
+  };
+  const smoothed = { ...state, measures: ["rate"], ...slots("", "", ""), smooth: true, smooth_window: 2, focus: [] };
+  const [line] = buildView(spec, sums, smoothed, [0, 1]).panels[0].lines;
+  // The ratios are 0.1 and 0.3, whose mean is 0.2; the mean parts are 5 and 20.
+  assert.deepEqual(line.smoothed, [null, 0.25]);
 });
 
 test("values containing a separator stay separate lines", () => {
@@ -175,6 +203,7 @@ test("values containing a separator stay separate lines", () => {
       day: {
         dates: data.grains.day.dates,
         series: [
+          { key: [null, null], values: { orders: [4, 6] } },
           { key: ["a|b", "c"], values: { orders: [1, 2] } },
           { key: ["a", "b|c"], values: { orders: [3, 4] } },
         ],
