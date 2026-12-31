@@ -56,9 +56,6 @@ only-include = [
     "uv.lock",
 ]
 
-# Leaves .gitignore out, which `exclude` cannot do.
-[tool.hatch.build.targets.sdist.hooks.custom]
-
 [tool.ruff]
 line-length = 99
 target-version = "py312"
