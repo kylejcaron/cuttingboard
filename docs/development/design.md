@@ -201,9 +201,41 @@ the browser must produce that layout and Python must accept it.
 If the call gives several measures and no slot for them, the constructor puts them on rows, or on
 columns if rows is taken. If both hold breakouts it raises.
 
+### The metric tree
+
+`MetricTree` draws in Python: the browser shows HTML and asks for changes. Three private synced
+traits carry that; everything else synced is a setting.
+
+```
+_view     {html: "<div …>",                          # the tree with its "Split by" menus
+           metrics: [{name, label}],                 # what the metric control offers
+           dates: ["2026-01-05", "2026-07-05"]}      # first and last day of the table
+_request  {id: 3, settings: {path: ["drivers", "conversion_rate", "platform"]}}   # browser to Python
+_refusal  {id: 3, reason: ""}                        # the reason is empty if the request was accepted
+```
+
+```mermaid
+sequenceDiagram
+    participant R as Reader
+    participant B as Browser
+    participant P as Python
+    R->>B: picks "Platform" on the Conversion rate card
+    B->>P: _request: path
+    P->>P: checks it, sums, draws
+    P->>B: path, _view, _refusal
+    B->>R: redraws
+```
+
+- A request is applied as one change. The settings it would give are checked together first, so a
+  refused request changes nothing and answers with the reason; anything malformed is refused the
+  same way. A request with a metric and no path gets that metric's default path.
+- `_view` is rebuilt once per change, whether the reader or Python made it.
+- Each option of a "Split by" menu holds, as JSON, the path it leads to, and the first option is the
+  card's own path. The browser needs no rules about paths, dates or comparisons.
+
 ## Front end
 
-`widget.js` stays one plain file: anywidget loads it as it is, with no build step. The functions that
+`widget.js` and `metric_tree.js` are plain files: anywidget loads them as they are, with no build step. The functions that
 calculate are exported and tested with Node's own test runner.
 
 **Dark mode.** Colours are CSS variables using `light-dark()`, and the solid background is
@@ -217,7 +249,9 @@ src/cuttingboard/__init__.py      CuttingBoard, Metric
 src/cuttingboard/_metric.py       Metric, formula parsing
 src/cuttingboard/_cube.py         table in, sums out
 src/cuttingboard/_widget.py       CuttingBoard, check_settings
-src/cuttingboard/static/          widget.js, widget.css
+src/cuttingboard/_metric_tree.py  MetricTree, check_tree_settings
+src/cuttingboard/_contribution.py windows, kinds of split, contributions
+src/cuttingboard/static/          widget.js, metric_tree.js, widget.css
 examples/demo.py                  marimo notebook on synthetic data
 tests/                            test_metric, test_cube, test_widget, widget.test.mjs, slot_cases.json,
                                   test_browser and the notebook it serves, browser_app

@@ -33,7 +33,7 @@ def _():
         )
     )
     board  # noqa: B018  (the cell shows the widget)
-    return board, mo
+    return board, mo, table
 
 
 @app.cell
@@ -47,6 +47,21 @@ def _(board, mo):
         f"focus={board.focus} "
         f"series={len(_finest)} orders={sum(sum(_line['values']['orders']) for _line in _finest)}"
     )
+    return
+
+
+@app.cell
+def _(mo, table):
+    from cuttingboard import MetricTree
+
+    tree = mo.ui.anywidget(MetricTree(table, metrics="orders"))
+    tree  # noqa: B018
+    return (tree,)
+
+
+@app.cell
+def _(mo, tree):
+    mo.plain_text(f"path={tree.path} compare={tree.compare} dates={tree.date_range}")
     return
 
 

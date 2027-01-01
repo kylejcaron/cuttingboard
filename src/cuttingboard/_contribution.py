@@ -99,6 +99,8 @@ def windows(
         rows on.
     """
     if grain == "day":
+        if span is not None and span[0] <= periods[0][0]:
+            return None  # no day is before it, and arithmetic could leave the calendar
         if span is None:
             first, last = periods[0][0], periods[-1][1]
             days = min(28, ((last - first).days + 1) // 2)

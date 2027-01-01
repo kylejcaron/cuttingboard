@@ -36,6 +36,7 @@ from cuttingboard._contribution import (
 from cuttingboard._cube import Cube, Span
 from cuttingboard._metric import Metric
 from cuttingboard._widget import (
+    _STATIC,
     _day,
     _is_range,
     _label,
@@ -58,6 +59,8 @@ _LONG: Final = 60  # days; a longer small chart is drawn in seven-day sums
 _MONTHS: Final = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 # the settings that `check_tree_settings` has a rule for
 _CHECKED: Final = ("metric", "path", "date_range", "compare")
+# the settings the live view is drawn from
+_DRAWN: Final = (*_CHECKED, "title", "subtitle")
 
 type Pile = dict[str, list[float | None]]  # column -> one sum per period; None is a gap
 
@@ -71,6 +74,7 @@ class _Table:
     drivers: dict[str, tuple[list[str], Literal["add", "multiply", "parts"], tuple[int, ...]]]
     columns: list[str]
     labels: dict[str, str]
+    declared: list[str]  # the names of the caller's metrics
 
 
 @dataclass(frozen=True)
@@ -188,7 +192,8 @@ def _read(
                 f"{_listing(names)} does not give {name}, and {culprit!r} {why}, so {effect}"
             )
         combined[name] = (names, *found)
-    return _Table(cube, measures, combined, columns, labels)
+    declared = [metric.name for metric in metrics]
+    return _Table(cube, measures, combined, columns, labels, declared)
 
 
 def _default_path(table: _Table, metric: str) -> list[str]:
@@ -561,6 +566,10 @@ class MetricTree(anywidget.AnyWidget):
     accounts for. Every setting below is also an attribute of the same name that can
     be read and assigned; `to_html` gives the tree as it stands.
 
+    Show it in marimo with ``mo.ui.anywidget(tree)``: each card then has a "Split by"
+    menu, and the metric, the comparison and the dates can be picked above the tree.
+    A pick that cannot be drawn changes nothing and says why.
+
     Parameters
     ----------
     data
@@ -616,6 +625,13 @@ class MetricTree(anywidget.AnyWidget):
         ``"previous"``.
     """
 
+    _esm = _STATIC / "metric_tree.js"
+    _css = _STATIC / "widget.css"
+
+    # what the browser shows, what it asks for and what became of that
+    _view = traitlets.Dict().tag(sync=True)
+    _request = traitlets.Any().tag(sync=True)  # anything, so that nonsense is answered
+    _refusal = traitlets.Dict().tag(sync=True)
     metric = traitlets.Unicode().tag(sync=True)
     path = traitlets.List(traitlets.Unicode()).tag(sync=True)
     date_range = traitlets.List(traitlets.Unicode()).tag(sync=True)
@@ -677,8 +693,13 @@ class MetricTree(anywidget.AnyWidget):
         check_tree_settings(settings, table)
         self._table = table
         super().__init__(**settings, title=typed["title"], subtitle=typed["subtitle"])
-        # Only a later change of the metric resets the path.
+        self._applying = False  # whether a request is being applied
+        self._drawn: list[Any] = []  # the settings `_view` was drawn from
+        self._redraw()
+        # Observers are called in this order: the path is reset before the tree is drawn.
         self.observe(self._reset_path, names="metric")
+        self.observe(self._redraw, names=_DRAWN)
+        self.observe(self._answer, names="_request")
 
     @traitlets.validate(*_CHECKED)
     def _validate_setting(self, proposal: Any) -> Any:
@@ -698,7 +719,54 @@ class MetricTree(anywidget.AnyWidget):
         return {name: getattr(self, name) for name in _CHECKED}
 
     def _reset_path(self, change: Any) -> None:
-        self.path = _default_path(self._table, change["new"])
+        # A request brings the path that goes with its metric.
+        if not self._applying:
+            self.path = _default_path(self._table, change["new"])
+
+    def _redraw(self, _change: Any = None) -> None:
+        """Draw `_view` again, once however many settings changed together."""
+        drawn = [getattr(self, name) for name in _DRAWN]
+        if self._applying or drawn == self._drawn:
+            return
+        self._drawn = drawn
+        table = self._table
+        names = dict.fromkeys([*table.declared, self.metric])
+        self._view = {
+            "html": self._draw(menus=True),
+            "metrics": [{"name": name, "label": _label(name, table.labels)} for name in names],
+            "dates": table.cube.dates,
+        }
+
+    def _answer(self, change: Any) -> None:
+        """Apply a request from the browser, and say in `_refusal` what became of it."""
+        request = change["new"]
+        number, settings = None, None
+        if isinstance(request, Mapping):
+            number, settings = request.get("id"), request.get("settings")
+        reason = ""
+        try:
+            self._apply(settings)
+        except ValueError as error:
+            reason = str(error)
+        self._refusal = {"id": number, "reason": reason}
+
+    def _apply(self, settings: Any) -> None:
+        """Check the settings a request would give, then set them as one change."""
+        if not isinstance(settings, Mapping) or not set(settings) <= set(_CHECKED):
+            raise ValueError(f"a request holds some of {_options(_CHECKED)}; got {settings!r}")
+        changes = _typed(self, dict(settings))
+        if "metric" in changes and "path" not in changes:
+            changes["path"] = _default_path(self._table, changes["metric"])
+        check_tree_settings(self._settings() | changes, self._table)
+        self._applying = True
+        try:
+            # The validators run when all are set, the metric's first.
+            with self.hold_trait_notifications():
+                for name in sorted(changes, key=lambda name: name != "metric"):
+                    setattr(self, name, changes[name])
+        finally:
+            self._applying = False
+        self._redraw()
 
     def _nodes(self) -> tuple[_Plan, list[_Node]]:
         plan = check_tree_settings(self._settings(), self._table)

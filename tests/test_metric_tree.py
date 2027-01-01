@@ -496,3 +496,40 @@ def test_cards_without_numbers_still_draw():
         for name in ("x", "x" * 200)
     ]
     assert widths[0] == widths[1]
+
+
+def test_a_new_metric_from_the_browser_starts_a_new_path():
+    tree = _main(path=PATH_IOS)
+    tree._request = {"id": 1, "settings": {"metric": "orders"}}
+    assert (tree.metric, tree.path) == ("orders", ["platform"])
+    assert tree._refusal == {"id": 1, "reason": ""}
+
+    # A path sent with a new metric survives, and the tree is drawn once for both.
+    drawn = []
+    tree.observe(drawn.append, names="_view")
+    tree._request = {"id": 2, "settings": {"path": ["drivers"], "metric": "revenue"}}
+    assert (tree.metric, tree.path) == ("revenue", ["drivers"])
+    assert len(drawn) == 1
+    tree.metric = "orders"
+    assert len(drawn) == 2
+    assert "Orders fell" in tree._view["html"]
+
+
+@pytest.mark.parametrize(
+    ("request_", "reason"),
+    [
+        ({"id": 7, "settings": {"compare": "year", "path": []}}, "a year before"),
+        ({"id": 7, "settings": {"date_range": ["0002-06-01", "2026-07-05"]}}, "no window"),
+        ({"id": 7, "settings": {"path": 5}}, "path must be"),
+        ({"id": 7, "settings": {"title": "x"}}, "a request holds"),
+        ({"id": 7, "settings": ["path"]}, "a request holds"),
+        ("path", "a request holds"),
+    ],
+)
+def test_a_refused_request_changes_nothing(request_, reason):
+    tree = _main(path=PATH_IOS)
+    before = tree.get_state(["metric", "path", "date_range", "compare", "title", "_view"])
+    tree._request = request_
+    assert tree.get_state(list(before)) == before
+    assert tree._refusal["id"] == (7 if isinstance(request_, dict) else None)
+    assert reason in tree._refusal["reason"]
