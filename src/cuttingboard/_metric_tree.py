@@ -693,7 +693,7 @@ class MetricTree(anywidget.AnyWidget):
         check_tree_settings(settings, table)
         self._table = table
         super().__init__(**settings, title=typed["title"], subtitle=typed["subtitle"])
-        self._applying = False  # whether a request is being applied
+        self._applying = False  # whether the picks of a request are being applied
         self._drawn: list[Any] = []  # the settings `_view` was drawn from
         self._redraw()
         # Observers are called in this order: the path is reset before the tree is drawn.
@@ -719,7 +719,7 @@ class MetricTree(anywidget.AnyWidget):
         return {name: getattr(self, name) for name in _CHECKED}
 
     def _reset_path(self, change: Any) -> None:
-        # A request brings the path that goes with its metric.
+        # A pick sets the path that goes with its metric itself.
         if not self._applying:
             self.path = _default_path(self._table, change["new"])
 
@@ -738,35 +738,42 @@ class MetricTree(anywidget.AnyWidget):
         }
 
     def _answer(self, change: Any) -> None:
-        """Apply a request from the browser, and say in `_refusal` what became of it."""
+        """Apply a request's picks in order, and say in `_refusal` what became of them."""
         request = change["new"]
-        number, settings = None, None
+        number, picks = None, None
         if isinstance(request, Mapping):
-            number, settings = request.get("id"), request.get("settings")
-        reason = ""
-        try:
-            self._apply(settings)
-        except ValueError as error:
-            reason = str(error)
-        self._refusal = {"id": number, "reason": reason}
-
-    def _apply(self, settings: Any) -> None:
-        """Check the settings a request would give, then set them as one change."""
-        if not isinstance(settings, Mapping) or not set(settings) <= set(_CHECKED):
-            raise ValueError(f"a request holds some of {_options(_CHECKED)}; got {settings!r}")
-        changes = _typed(self, dict(settings))
-        if "metric" in changes and "path" not in changes:
-            changes["path"] = _default_path(self._table, changes["metric"])
-        check_tree_settings(self._settings() | changes, self._table)
+            number, picks = request.get("id"), request.get("picks")
+        reasons = []
+        if not isinstance(picks, list):
+            reasons.append(f"a request holds a list of picks; got {request!r}")
+            picks = []
         self._applying = True
         try:
-            # The validators run when all are set, the metric's first.
-            with self.hold_trait_notifications():
-                for name in sorted(changes, key=lambda name: name != "metric"):
-                    setattr(self, name, changes[name])
+            # The browser sends a pick again, with all that came after it, until it is
+            # answered. Applying them in the same order ends where it did before, so a
+            # metric picked again cannot undo a path picked after it: that path follows.
+            for pick in picks:
+                try:
+                    self._apply(pick)
+                except ValueError as error:
+                    reasons.append(str(error))
         finally:
             self._applying = False
         self._redraw()
+        self._refusal = {"id": number, "reason": "; ".join(dict.fromkeys(reasons))}
+
+    def _apply(self, pick: Any) -> None:
+        """Check the settings a pick would give, then set them as one change."""
+        if not isinstance(pick, Mapping) or not set(pick) <= set(_CHECKED):
+            raise ValueError(f"a pick holds some of {_options(_CHECKED)}; got {pick!r}")
+        changes = _typed(self, dict(pick))
+        if "metric" in changes and "path" not in changes:
+            changes["path"] = _default_path(self._table, changes["metric"])
+        check_tree_settings(self._settings() | changes, self._table)
+        # The validators run when all are set, the metric's first.
+        with self.hold_trait_notifications():
+            for name in sorted(changes, key=lambda name: name != "metric"):
+                setattr(self, name, changes[name])
 
     def _nodes(self) -> tuple[_Plan, list[_Node]]:
         plan = check_tree_settings(self._settings(), self._table)

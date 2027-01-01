@@ -37,8 +37,8 @@ function render({ model, el }) {
     reason.hidden = !text;
   };
 
-  // Once a date is edited, a redraw leaves both date fields as the reader has them, until Python
-  // accepts a range or changes `date_range` itself.
+  // Edited dates stay in both fields while they wait to be sent, and after a refusal until an
+  // answer without a reason. Otherwise the fields show what Python holds.
   let edited = false;
   let waiting = null; // the timer of edited dates not yet sent
   const showDates = () => {
@@ -50,24 +50,22 @@ function render({ model, el }) {
   // sent, so that no answer is taken for another's and every request is a change.
   let sent = 0;
   let patience = null;
-  const send = (settings) => {
+  const answered = () => model.get("_refusal")?.id === model.get("_request")?.id;
+  const send = (pick) => {
+    let picks = [pick];
     if (waiting !== null && inOrder()) {
       // A pick must not lose the dates that were about to be sent.
       clearTimeout(waiting);
       waiting = null;
-      settings = { date_range: [from.value, to.value], ...settings };
+      picks.unshift({ date_range: [from.value, to.value] });
     }
-    // Python may be busy, and marimo then keeps only the newest request, so one that has no
-    // answer yet goes with the next.
+    // Python may be busy, and marimo then keeps only the newest request, so the picks that
+    // have no answer yet go again, ahead of the new ones.
     const last = model.get("_request");
-    if (last && model.get("_refusal")?.id !== last.id) {
-      const unanswered = { ...last.settings };
-      if ("metric" in settings) delete unanswered.path; // it was a path of the metric before
-      settings = { ...unanswered, ...settings };
-    }
+    if (!answered()) picks = [...last.picks, ...picks];
     sent = (last?.id ?? 0) + 1;
     tree.classList.add("cb-waiting");
-    model.set("_request", { id: sent, settings });
+    model.set("_request", { id: sent, picks });
     model.save_changes();
     clearTimeout(patience);
     patience = setTimeout(() => {
@@ -120,7 +118,12 @@ function render({ model, el }) {
   });
 
   const onView = () => {
-    say(""); // what was refused is not about what is drawn now
+    // Drawn for a change made in Python: what was refused is not about it. A view that
+    // answers a request arrives before the answer does.
+    if (answered()) {
+      say("");
+      if (waiting === null) edited = false;
+    }
     show();
   };
   const onDates = () => {
@@ -136,10 +139,7 @@ function render({ model, el }) {
     clearTimeout(patience);
     tree.classList.remove("cb-waiting");
     say(answer.reason);
-    const request = model.get("_request");
-    if (!answer.reason && request?.id === answer.id && "date_range" in request.settings && waiting === null) {
-      edited = false; // accepted, though the range kept may be the one there was
-    }
+    if (!answer.reason && waiting === null) edited = false;
     show(); // the controls read what Python kept, which may not be what was picked
   };
   model.on("change:_view", onView);

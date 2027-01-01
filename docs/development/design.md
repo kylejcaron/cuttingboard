@@ -210,8 +210,8 @@ traits carry that; everything else synced is a setting.
 _view     {html: "<div …>",                          # the tree with its "Split by" menus
            metrics: [{name, label}],                 # what the metric control offers
            dates: ["2026-01-05", "2026-07-05"]}      # first and last day of the table
-_request  {id: 3, settings: {path: ["drivers", "conversion_rate", "platform"]}}   # browser to Python
-_refusal  {id: 3, reason: ""}                        # the reason is empty if the request was accepted
+_request  {id: 3, picks: [{path: ["drivers", "conversion_rate", "platform"]}]}   # browser to Python
+_refusal  {id: 3, reason: ""}                        # why picks were refused; empty if none was
 ```
 
 ```mermaid
@@ -220,26 +220,30 @@ sequenceDiagram
     participant B as Browser
     participant P as Python
     R->>B: picks "Platform" on the Conversion rate card
-    B->>P: _request: path
+    B->>P: _request: picks
     P->>P: checks it, sums, draws
     P->>B: path, _view, _refusal
     B->>R: redraws
 ```
 
-- A request is applied as one change. The settings it would give are checked together first, so a
-  refused request changes nothing and answers with the reason; anything malformed is refused the
-  same way. A request with a metric and no path gets that metric's default path.
-- `_view` is rebuilt once per change, whether the reader or Python made it.
+- A pick is a dict of some of `metric`, `path`, `date_range` and `compare`. Python applies the
+  picks of a request in order, each checked against what the ones before left. A refused pick
+  changes nothing and does not stop the next; the reason joins the reasons of the refused ones, each
+  once. Anything malformed is refused the same way. A metric picked without a path gets its default
+  path.
+- `_view` is rebuilt once per change of Python's or per request, however many picks it holds.
 - The browser sends a pick of a menu at once, and dates 600 ms after the last edit of either
   field, once both are set and in order; a pick made before that takes the waiting dates along.
   "From" after "To" is said and not sent.
-- marimo keeps only the newest value of `_request` while Python is busy. So a request with no
-  answer yet (`_refusal.id` differs from `_request.id`) is sent again merged with the next one,
-  the newer values winning; a new metric without a path drops an unanswered path.
+- marimo keeps only the newest value of `_request` while Python is busy. So while the last request
+  has no answer (`_refusal.id` differs from `_request.id`), the next one holds its picks followed by
+  the new ones. A pick that had been applied is applied again, which ends in the same state, since
+  all that was picked after it follows.
 - If no answer comes within 10 seconds, as in a static export where there is no Python, the tree
   is undimmed, the controls are set back and a line says so. A late answer is still applied.
-- A redraw keeps the sideways scroll and the focused menu. Edited date fields are left alone
-  until Python accepts a date range or changes `date_range`.
+- A redraw keeps the sideways scroll and the focused menu. Edited date fields stay while they wait
+  to be sent, and after a refusal until the next answer without a reason or a change made in Python;
+  otherwise every control shows what Python holds.
 - Each option of a "Split by" menu holds, as JSON, the path it leads to, and the first option is the
   card's own path. The browser needs no rules about paths, dates or comparisons.
 

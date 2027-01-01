@@ -171,6 +171,13 @@ def test_a_readers_split_reaches_python(page):
     expect(reason).to_contain_text("no window of the same length")
     expect(start).to_have_value("2026-06-04")  # what was typed stays beside the reason
     expect(printed).to_contain_text(kept)
+    # The next pick that is accepted puts the dates back to what Python holds.
+    menu.select_option(label="Nothing")
+    expect(printed).to_contain_text("path=['market', 'US'] ")
+    expect(start).to_have_value("2026-06-17")
+    expect(reason).to_be_hidden()
+    menu.select_option(label="Platform")
+    expect(printed).to_contain_text(kept)
 
     start.fill("2026-06-24")
     expect(printed).to_contain_text("dates=['2026-06-24', '2026-06-30']")

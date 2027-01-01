@@ -498,31 +498,49 @@ def test_cards_without_numbers_still_draw():
     assert widths[0] == widths[1]
 
 
+def _ask(tree: MetricTree, *picks: Any, number: int = 1) -> None:
+    """Send picks as the browser does."""
+    tree._request = {"id": number, "picks": list(picks)}
+
+
 def test_a_new_metric_from_the_browser_starts_a_new_path():
     tree = _main(path=PATH_IOS)
-    tree._request = {"id": 1, "settings": {"metric": "orders"}}
+    _ask(tree, {"metric": "orders"})
     assert (tree.metric, tree.path) == ("orders", ["platform"])
     assert tree._refusal == {"id": 1, "reason": ""}
 
-    # A path sent with a new metric survives, and the tree is drawn once for both.
+    # Picks are applied in order, and the tree is drawn once for all of them.
     drawn = []
     tree.observe(drawn.append, names="_view")
-    tree._request = {"id": 2, "settings": {"path": ["drivers"], "metric": "revenue"}}
+    picks = ({"metric": "revenue"}, {"path": ["drivers"]})
+    _ask(tree, *picks, number=2)
     assert (tree.metric, tree.path) == ("revenue", ["drivers"])
     assert len(drawn) == 1
+    # Sent again, as when no answer had come back yet, they leave the same tree.
+    _ask(tree, *picks, number=3)
+    assert (tree.metric, tree.path, len(drawn)) == ("revenue", ["drivers"], 1)
     tree.metric = "orders"
     assert len(drawn) == 2
     assert "Orders fell" in tree._view["html"]
 
 
+def test_a_refused_pick_does_not_stop_the_next():
+    tree = _main(path=PATH_IOS)
+    year = {"compare": "year"}
+    _ask(tree, year, {"path": ["platform"]}, year)
+    assert (tree.compare, tree.path) == ("previous", ["platform"])
+    assert tree._refusal["reason"].count("a year before") == 1  # each reason once
+
+
 @pytest.mark.parametrize(
     ("request_", "reason"),
     [
-        ({"id": 7, "settings": {"compare": "year", "path": []}}, "a year before"),
-        ({"id": 7, "settings": {"date_range": ["0002-06-01", "2026-07-05"]}}, "no window"),
-        ({"id": 7, "settings": {"path": 5}}, "path must be"),
-        ({"id": 7, "settings": {"title": "x"}}, "a request holds"),
-        ({"id": 7, "settings": ["path"]}, "a request holds"),
+        ({"id": 7, "picks": [{"compare": "year", "path": []}]}, "a year before"),
+        ({"id": 7, "picks": [{"date_range": ["0002-06-01", "2026-07-05"]}]}, "no window"),
+        ({"id": 7, "picks": [{"path": 5}]}, "path must be"),
+        ({"id": 7, "picks": [{"title": "x"}]}, "a pick holds"),
+        ({"id": 7, "picks": [["path"]]}, "a pick holds"),
+        ({"id": 7, "picks": {"path": []}}, "a request holds"),
         ("path", "a request holds"),
     ],
 )
