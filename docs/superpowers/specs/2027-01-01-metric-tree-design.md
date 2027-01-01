@@ -62,7 +62,7 @@ Read or run on 2027-01-01. The example is made-up data: 182 days, three platform
 | Contribution of each group to a change in a ratio | `icanexplain` 0.3.0, `MeanExplainer` | in this plan. Run on the example: both total −0.3146 points. |
 | Rate and mix effects as separate numbers | `icanexplain`, `inner` and `mix` columns | declined: one number per card. ios is −0.279 and −0.016 there and −0.295 here. |
 | Contribution of multiplied drivers | `icanexplain` `FunnelExplainer` (not run: it needs a group column); coeftable `DriverTree` | in this plan, with coeftable's log split |
-| Usual-movement bands, trade-off warnings | coeftable `DriverTree` | declined, see the ledger |
+| Usual-movement bands, trade-off warnings | coeftable `DriverTree` | declined with the "ns" labels in the ledger: rules of thumb that ignore seasonality |
 
 ## User path
 
@@ -146,8 +146,8 @@ up to the parent's change. With $P_0, P_1$ the parent before and after, and $x$ 
 
 | Split | Contribution |
 |---|---|
-| Drivers that add up | $x_1 - x_0$ |
-| Drivers that multiply | $\dfrac{P_1 - P_0}{\ln P_1 - \ln P_0}\,(\ln x_1 - \ln x_0)$ |
+| Drivers that add or subtract | $\pm(x_1 - x_0)$ |
+| Drivers that multiply or divide | $\pm\dfrac{P_1 - P_0}{\ln P_1 - \ln P_0}\,(\ln x_1 - \ln x_0)$ |
 | Breakout of a metric that adds up across groups | $x_1 - x_0$ |
 | Breakout of a ratio $N/D$, where $w$ is the group's share of $D$ and $r$ its ratio | $\bar w\,(r_1 - r_0) + (\bar r - \bar P)(w_1 - w_0)$, bars meaning the average of before and after |
 
@@ -160,15 +160,18 @@ up to the parent's change. With $P_0, P_1$ the parent before and after, and $x$ 
 **Which split applies** is decided from the formulas, never the data, so filtering the table cannot change it.
 Each formula is evaluated at a few fixed sets of positive numbers:
 
-- Drivers add up, or multiply, if their sum or product equals the parent at every set.
+- Drivers fit if adding or subtracting each one, or multiplying or dividing by each one, gives the
+  parent at every set. So `revenue` and `cost` are drivers of `revenue - cost`, and a higher cost
+  counts against it.
 - A metric adds up across groups if $f(a + b) = f(a) + f(b)$.
 - Any other formula is rewritten as one fraction, and is a ratio if the top and the bottom both add up.
-  A check of nine formulas sorted them as expected: `100 * a / b` and `(a - c) / b` are ratios;
-  `a * b` and `a / b - c / b` are neither.
+  In a check of nine formulas, `100 * a / b` and `(a - c) / b` were ratios and `a * b` was neither.
+- One limit: `a / b - c / b` is not recognised as a ratio, though it equals `(a - c) / b`. The refusal
+  suggests writing a ratio as one division.
 
-Drivers that do neither are refused when the tree is built:
+Drivers that do not fit are refused when the tree is built:
 
-> drivers of 'revenue' must add up or multiply to it exactly: ['new', 'returning'] do not. If revenue is their
+> drivers of 'revenue' must combine to it exactly: ['new', 'returning'] do not. If revenue is their
 > total, write it as a formula: Metric('revenue', formula='new + returning')
 
 A metric that is neither is not offered breakout splits. A `path` that asks for one is refused, with the reason.
@@ -211,6 +214,18 @@ sequenceDiagram
     B->>R: redraws
 ```
 
+Three private synced traits carry this; everything else synced is a setting. They go into
+`docs/development/design.md` before the widget is written.
+
+```
+_view     {html: "<div …>",                          # the tree with its menus
+           metrics: [{name, label}], compares: ["previous", "year"],
+           dates: ["2026-01-05", "2026-07-05"],      # first and last day a reader may pick
+           windows: [["2026-05-11", "2026-06-07"], ["2026-06-08", "2026-07-05"]]}
+_request  {id: 3, settings: {path: ["drivers", "conversion_rate", "platform"]}}   # browser to Python
+_refusal  {id: 3, reason: ""}                        # empty when the request was accepted
+```
+
 - Each menu option carries the path it leads to, so the browser needs no rules and does not rely on coeftable's
   element ids. Picking on a card off the path moves the path there.
 - Above the tree: the metric, the comparison and two dates. Changing the metric resets the path.
@@ -222,9 +237,10 @@ sequenceDiagram
 ## Mistakes and how they are reported
 
 Bad arguments raise `ValueError` with the allowed values. Later assignment raises `TraitError` and keeps the
-old value. Two cases fall back with a warning, as for `CuttingBoard`: a `date_range` wholly outside the table, and
-one that leaves no room for the earlier window under `"previous"`. Both use the default range. `compare="year"`
-without data a year earlier raises, naming the first date it needs.
+old value. Filtering the table above the widget can cause three cases, so the call warns and falls back, as for
+`CuttingBoard`: a `date_range` wholly outside the table, or one that leaves no room for the window before it, becomes
+the default range; `compare="year"` without data a year earlier becomes `"previous"`. The subtitle states the
+windows used. A table with fewer than two periods raises.
 
 ## Practicality audit
 
@@ -262,10 +278,11 @@ lasting parts, and this file is removed before the branch merges.
 
 ## Tests
 
-- **Contributions**, rows with hand-worked numbers: each kind of split, a new group, "Other", a zero driver. Each
+- **Contributions**, rows with hand-worked numbers: each kind of split, a subtracted driver, a new group, "Other", a zero driver. Each
   row also checks that the parts add up to the change.
 - **Windows**, rows: days, a whole month, a year, a weekly table, a monthly table, a short table.
-- **Refusals**, rows: drivers that do not match, a metric that cannot be split, a bad path, no earlier year.
+- **Refusals**, rows: drivers that do not match, a metric that cannot be split, a bad path. One row for the fallback
+  from `"year"`.
 - **HTML**: a path dims the right cards; no menus or scripts; a value holding `<b>` is escaped.
 - **Browser**, one journey in marimo: pick a split, see it drawn, read `path` back in another cell; then a
   refused date shows its reason.
