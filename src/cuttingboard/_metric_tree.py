@@ -49,7 +49,7 @@ _THEME: Final = Theme(
     text="light-dark(#1f2328, #e6edf3)",
     muted="light-dark(#6e7781, #7d8590)",
     axis="light-dark(#57606a, #8b949e)",
-    neutral="light-dark(#57606a, #8b949e)",
+    neutral="light-dark(#1f2328, #e6edf3)",  # as text, so that the path stands out
     surface="light-dark(#ffffff, #0d1117)",
     rule="light-dark(#d0d7de, #30363d)",
 )
@@ -60,20 +60,6 @@ _MONTHS: Final = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 _CHECKED: Final = ("metric", "path", "date_range", "compare")
 
 type Pile = dict[str, list[float | None]]  # column -> one sum per period; None is a gap
-
-
-class _Default(list[str]):
-    """The dates of the default range, which is never compared by whole months.
-
-    Assigning other dates, or a new list of the same ones, is a range the caller chose.
-    """
-
-
-class _Dates(traitlets.List):
-    """A list of text that keeps the `_Default` mark, which traitlets would copy away."""
-
-    def validate_elements(self, obj: Any, value: Any) -> Any:
-        return value if isinstance(value, _Default) else super().validate_elements(obj, value)
 
 
 @dataclass(frozen=True)
@@ -600,7 +586,8 @@ class MetricTree(anywidget.AnyWidget):
         last 28 days, 4 weeks or 3 months, or half the table if that is shorter.
     compare
         ``"previous"`` for the window just before, which is whole months for a range of
-        whole months, or ``"year"`` for a year earlier. Default ``"previous"``.
+        whole months the table holds, or ``"year"`` for a year earlier. Default
+        ``"previous"``.
     title
         Heading. Default ``""``: written from the change of the metric.
     subtitle
@@ -622,7 +609,7 @@ class MetricTree(anywidget.AnyWidget):
 
     metric = traitlets.Unicode().tag(sync=True)
     path = traitlets.List(traitlets.Unicode()).tag(sync=True)
-    date_range = _Dates(traitlets.Unicode()).tag(sync=True)
+    date_range = traitlets.List(traitlets.Unicode()).tag(sync=True)
     compare = traitlets.Unicode("previous").tag(sync=True)
     title = traitlets.Unicode("").tag(sync=True)
     subtitle = traitlets.Unicode("").tag(sync=True)
@@ -679,18 +666,10 @@ class MetricTree(anywidget.AnyWidget):
         # Only a later change of the metric resets the path.
         self.observe(self._reset_path, names="metric")
 
-    def _settings(self) -> dict[str, Any]:
-        """Give the checked settings, with ``[]`` for a date range that is the default."""
-        settings = {name: getattr(self, name) for name in _CHECKED}
-        if isinstance(settings["date_range"], _Default):
-            settings["date_range"] = []
-        return settings
-
     @traitlets.validate(*_CHECKED)
     def _validate_setting(self, proposal: Any) -> Any:
         name, value = proposal["trait"].name, proposal["value"]
-        settings = self._settings()
-        settings[name] = [] if isinstance(value, _Default) else value
+        settings = self._settings() | {name: value}
         if name == "metric":
             settings["path"] = []  # a new metric resets the path
         try:
@@ -698,11 +677,11 @@ class MetricTree(anywidget.AnyWidget):
         except ValueError as error:
             # Only TraitError makes traitlets roll back a batch of changes.
             raise traitlets.TraitError(str(error)) from None
-        if name != "date_range":
-            return value
-        # The range reads back as the dates it stands for.
-        dates = [day.isoformat() for day in plan.after]
-        return dates if settings["date_range"] else _Default(dates)
+        # The range reads back as the dates it stands for, also when given as [].
+        return [day.isoformat() for day in plan.after] if name == "date_range" else value
+
+    def _settings(self) -> dict[str, Any]:
+        return {name: getattr(self, name) for name in _CHECKED}
 
     def _reset_path(self, change: Any) -> None:
         self.path = _default_path(self._table, change["new"])

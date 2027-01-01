@@ -279,30 +279,21 @@ def test_the_shortest_call():
     assert len(_cards(alone.to_html())) == 1
 
 
-def test_the_default_range_is_never_compared_by_whole_months():
-    start = date(2026, 1, 1)
-    days = [start + timedelta(i) for i in range((date(2027, 2, 28) - start).days + 1)]
-    table = pl.DataFrame({"date": days, "revenue": [float(i) for i in range(len(days))]})
-
-    def total(first: str, last: str) -> int:
-        low, high = ((date.fromisoformat(day) - start).days for day in (first, last))
-        return sum(range(low, high + 1))
-
+@pytest.mark.parametrize(
+    ("first_day", "before"),
+    [
+        (1, sum(range(1, 32))),  # February against the whole of January
+        (4, sum(range(4, 32))),  # January is not all there: the 28 days before
+    ],
+)
+def test_the_dates_of_the_default_range_can_be_assigned_back(first_day, before):
+    days = [date(2027, 1, first_day) + timedelta(i) for i in range(60 - first_day)]
+    table = pl.DataFrame({"date": days, "revenue": [float(day.day) for day in days]})
     tree = MetricTree(table, metrics="revenue")
-    default = ["2027-02-01", "2027-02-28"]  # a whole month
-    assert tree.date_range == default
-    # Compared by days, before and after `compare` is assigned.
-    for compare, first, last in (
-        ("previous", "2027-01-04", "2027-01-31"),
-        ("year", "2026-02-02", "2026-03-01"),
-        ("previous", "2027-01-04", "2027-01-31"),
-    ):
-        tree.compare = compare
-        assert tree.contributions[0]["before"] == total(first, last), compare
-        assert tree.date_range == default
-    # The same dates, chosen, are a month compared with the month before.
-    tree.date_range = default
-    assert tree.contributions[0]["before"] == total("2027-01-01", "2027-01-31")
+    assert tree.date_range == ["2027-02-01", "2027-02-28"]
+    assert tree.contributions[0]["before"] == before
+    tree.date_range = list(tree.date_range)
+    assert tree.contributions[0]["before"] == before
 
 
 _WRONG_DRIVERS = (

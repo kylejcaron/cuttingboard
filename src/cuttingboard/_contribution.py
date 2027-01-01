@@ -82,10 +82,11 @@ def windows(
         ``"day"``, ``"week"`` or ``"month"``: what those periods are.
     span
         The first and last day to explain. None takes the last 28 days, 4 weeks or
-        3 months, or half the table if that is shorter. In a daily table only a span
-        given here is compared by whole months.
+        3 months, or half the table if that is shorter.
     compare
-        ``"previous"`` or ``"year"``.
+        ``"previous"`` or ``"year"``. In a daily table whole calendar months are
+        compared with whole months: the ones before, if the table holds them, else
+        the same number of days before; or the same ones a year earlier.
 
     Returns
     -------
@@ -95,22 +96,23 @@ def windows(
         may start early if it reaches into the table and the days it misses fall on
         weekdays the table does not usually have rows on.
     """
-    first = periods[0][0]
     if grain == "day":
-        whole_months = False
         if span is None:
-            last = periods[-1][1]
+            first, last = periods[0][0], periods[-1][1]
             days = min(28, ((last - first).days + 1) // 2)
             span = (last - timedelta(days - 1), last)
-        else:
-            whole_months = span[0] == _month(span[0])[0] and span[1] == _month(span[1])[1]
         start, end = span
-        if whole_months:
-            months = 12 if compare == "year" else _months_apart(start, end) + 1
-            before = _months_earlier(span, months)
+        whole_months = start == _month(start)[0] and end == _month(end)[1]
+        if compare == "year":
+            shift = timedelta(364)
+            before = _months_earlier(span, 12) if whole_months else (start - shift, end - shift)
         else:
-            shift = timedelta(364) if compare == "year" else end - start + timedelta(1)
+            shift = end - start + timedelta(1)
             before = (start - shift, end - shift)
+            if whole_months:
+                months = _months_earlier(span, _months_apart(start, end) + 1)
+                if _holds(periods, grain, months):
+                    before = months
     else:
         if span is None:
             count = min(4 if grain == "week" else 3, len(periods) // 2)
@@ -129,10 +131,15 @@ def windows(
             before = (span[0] - timedelta(364), span[1] - timedelta(364))
         else:
             before = _months_earlier(span, 12)
-    fits = before[0] >= first or (
-        grain == "day" and before[1] >= first and _no_rows_missing(periods, before)
+    return (before, span) if _holds(periods, grain, before) else None
+
+
+def _holds(periods: list[Span], grain: str, span: Span) -> bool:
+    """Check that the table reaches back far enough to be summed over `span`."""
+    first = periods[0][0]
+    return span[0] >= first or (
+        grain == "day" and span[1] >= first and _no_rows_missing(periods, span)
     )
-    return (before, span) if fits else None
 
 
 def _no_rows_missing(periods: list[Span], span: Span) -> bool:

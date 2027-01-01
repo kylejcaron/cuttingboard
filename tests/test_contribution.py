@@ -122,13 +122,20 @@ WEEKDAYS = _daily(date(2026, 1, 1), date(2026, 7, 3), weekdays_only=True)
             "previous",
             (("2026-03-01", "2026-04-30"), ("2026-05-01", "2026-06-30")),
         ),
-        # The default range is a number of days, even where it is a whole month.
+        # Whole months before that the table does not hold give way to the same number of days.
         (
             _daily(date(2026, 1, 4), date(2026, 2, 28)),
             "day",
             None,
             "previous",
             (("2026-01-04", "2026-01-31"), ("2026-02-01", "2026-02-28")),
+        ),
+        (
+            _daily(date(2026, 1, 1), date(2026, 2, 28)),
+            "day",
+            None,
+            "previous",
+            (("2026-01-01", "2026-01-31"), ("2026-02-01", "2026-02-28")),
         ),
         # The days missing before the table are a weekend, which it has no rows on anyway.
         (
