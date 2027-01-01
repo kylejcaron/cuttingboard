@@ -62,11 +62,11 @@ def windows(
 ) -> tuple[Span, Span] | None:
     """Find the two windows of dates to compare, as ``(before, after)``.
 
-    Without a span, `after` is the last 28 days, 4 weeks or 3 months, or half the table if that
-    is shorter. A daily table ends a span that runs past its last day there, unless it would
-    have had no rows on those days. In a daily table whole calendar months are compared with
-    whole months: the ones before, if the table holds them, else the same number of days
-    before; or the same ones a year earlier.
+    Without a span, `after` is the last 28 days, the last 4 dates of a weekly table or the last 3
+    periods of a monthly one, or half the table if that is shorter. A daily table ends a span
+    that runs past its last day there, unless it would have had no rows on those days. In a
+    daily table whole calendar months are compared with whole months: the ones before, if the
+    table holds them, else the same number of days before; or the same ones a year earlier.
 
     None if `before` would start before the table does, if `span` overlaps no period of the
     table, or, in a weekly or monthly table, if `before` is not whole periods, as many as

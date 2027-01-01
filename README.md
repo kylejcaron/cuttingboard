@@ -298,7 +298,7 @@ Here it is `{"before": ["2026-06-01", "2026-06-14"], "after": ["2026-06-15", "20
 |---|---|---|
 | `metric` | the first metric | The metric at the top. |
 | `path` | `["drivers"]`, else the first breakout that can split the metric | See [Follow a path](#follow-a-path). |
-| `date_range` | the last 28 days, 4 weeks or 3 months, or half the table if that is shorter | A start and end date, both included. `[]` is the default. |
+| `date_range` | the last 28 days, the last 4 dates of a weekly table, the last 3 months (or quarters) of a monthly (or quarterly) one, or half the table if that is shorter | A start and end date, both included. `[]` is the default. |
 | `compare` | `"previous"` | `"previous"` or `"year"`. |
 | `title` | `""` (written for you) | Text. |
 | `subtitle` | `""` (the two windows) | Text. |
@@ -310,7 +310,7 @@ The two windows:
 - A range that runs past the last day of a daily table ends on that day.
 - A weekly or monthly table uses its own weeks or months, whole. In a table with a date every few months, such as a quarterly one, each date stands for all of those months: the months that end with its month if every date is in the second half of a month, else the months that start with it. `"year"` needs the earlier window to be as many whole weeks or months of the table as the later one: a table dated every three weeks or every five years has none.
 
-A bad setting raises `ValueError`, and a bad assignment `traitlets.TraitError`, as [for the dashboard](#settings). The call warns and falls back in two cases: a `date_range` outside the table, or with no room for the window before it, becomes the default; `compare="year"` without data a year earlier becomes `"previous"`.
+A bad setting raises `ValueError`, and a bad assignment `traitlets.TraitError`, as [for the dashboard](#settings). The call warns and falls back in two cases: a `date_range` outside the table, or with no room for the window before it, becomes the default; `compare="year"` without matching dates a year earlier becomes `"previous"`.
 
 ### Before you trust it
 

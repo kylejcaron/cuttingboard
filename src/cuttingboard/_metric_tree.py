@@ -260,8 +260,8 @@ def check_tree_settings(settings: Mapping[str, Any], table: _Table) -> tuple[Spa
             )
         if compare == "year":
             raise ValueError(
-                "compare='year' needs data a year before the range, which the table does not "
-                "have; use 'previous'"
+                "compare='year' needs matching dates a year before the range, which the table "
+                "does not have; use 'previous'"
             )
         raise ValueError(f"date_range={span!r} has no window of the same length before it")
     _check_path(table, metric, settings["path"])
@@ -280,7 +280,9 @@ def _fall_back(table: _Table, span: list[str], compare: str) -> tuple[list[str],
         )
         span = []
     if compare == "year" and _windows(table, span, compare) is None:
-        warnings.warn("compare='year' has no data a year earlier; using 'previous'", stacklevel=3)
+        warnings.warn(
+            "compare='year' has no matching dates a year before; using 'previous'", stacklevel=3
+        )
         compare = "previous"
     return span, compare
 
@@ -539,7 +541,8 @@ class MetricTree(anywidget.AnyWidget):
         that can split the metric, else ``[]``.
     date_range
         Start and end date of the window to explain, both included. Default None: the
-        last 28 days, 4 weeks or 3 months, or half the table if that is shorter.
+        last 28 days, the last 4 dates of a weekly table or the last 3 periods of a
+        monthly one (3 quarters of a quarterly table), or half the table if that is shorter.
     compare
         ``"previous"`` for the window just before, which is whole months for a range of
         whole months the table holds, or ``"year"`` for a year earlier. Default
