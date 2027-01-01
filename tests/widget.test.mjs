@@ -12,6 +12,7 @@ import {
   isReady,
   logTicks,
   niceTicks,
+  placeLineLabels,
   repairSlots,
   selection,
   smooth,
@@ -179,6 +180,7 @@ const data = {
   grains: {
     day: {
       dates: ["2026-06-01", "2026-06-02"],
+      ends: ["2026-06-01", "2026-06-02"],
       whole: [true, true],
       series: [
         series([null, null], [12, 16], [50, 80]),
@@ -207,6 +209,8 @@ const state = {
   log_scale: false,
   include_zero: false,
   focus: ["ios"],
+  vlines: {},
+  hlines: {},
 };
 
 test("a view of two breakouts: shares, a ratio's total, focus and the shared axis", () => {
@@ -232,6 +236,7 @@ test("incomplete periods are left out of the drawing and the smoothing until ask
     grains: {
       week: {
         dates: ["2026-05-25", "2026-06-01", "2026-06-08"],
+        ends: ["2026-05-31", "2026-06-07", "2026-06-14"],
         whole: [false, true, true],
         series: [{ key: [], values: { orders: [2, 7, 5] } }],
       },
@@ -271,6 +276,7 @@ test("a smoothed line stays inside the axis when the range starts after a spike"
     grains: {
       day: {
         dates: ["2026-06-01", "2026-06-02", "2026-06-03"],
+        ends: ["2026-06-01", "2026-06-02", "2026-06-03"],
         whole: [true, true, true],
         series: [{ key: [], values: { orders: [100, 2, 2] } }],
       },
@@ -287,7 +293,7 @@ test("a smoothed ratio is the ratio of the smoothed parts", () => {
     by: [],
     columns: ["orders", "sessions"],
     grains: {
-      day: { dates: data.grains.day.dates, whole: [true, true], series: [series([], [1, 9], [10, 30])] },
+      day: { dates: data.grains.day.dates, ends: data.grains.day.ends, whole: [true, true], series: [series([], [1, 9], [10, 30])] },
     },
   };
   const smoothed = { ...state, measures: ["rate"], ...slots("", "", ""), smooth: true, smooth_window: 2, focus: [] };
@@ -304,6 +310,7 @@ test("a flat series with float noise gets a finite axis", () => {
     grains: {
       day: {
         dates,
+        ends: dates,
         whole: dates.map(() => true),
         series: [{ key: [], values: { orders: dates.map(() => 1.1) } }],
       },
@@ -332,6 +339,7 @@ test("values containing a separator stay separate lines", () => {
     grains: {
       day: {
         dates: data.grains.day.dates,
+        ends: data.grains.day.ends,
         whole: [true, true],
         series: [
           { key: [null, null], values: { orders: [4, 6] } },
@@ -346,6 +354,115 @@ test("values containing a separator stay separate lines", () => {
     view.panels.map((panel) => panel.lines.map((line) => [line.name, line.values])),
     [[["a|b", [1, 2]]], [["a", [3, 4]]]],
   );
+});
+
+test("a horizontal line stretches the axis, and a log axis drops values it cannot show", () => {
+  const days = {
+    by: [],
+    columns: ["orders"],
+    grains: {
+      day: {
+        dates: ["2026-06-01", "2026-06-02"],
+        ends: ["2026-06-01", "2026-06-02"],
+        whole: [true, true],
+        series: [{ key: [], values: { orders: [1, 2] } }],
+      },
+    },
+  };
+  const plain = {
+    ...state,
+    measures: ["orders"],
+    ...slots("", "", ""),
+    focus: [],
+    share: false,
+    hlines: { orders: { 10: "Cap", 0: "Floor" } },
+  };
+  const [linear] = buildView(spec, days, plain, [0, 1]).panels;
+  assert.deepEqual(linear.hlines, [{ value: 0, label: "Floor" }, { value: 10, label: "Cap" }]);
+  assert.ok(linear.domain[1] > 10, String(linear.domain));
+  const [log] = buildView(spec, days, { ...plain, log_scale: true }, [0, 1]).panels;
+  assert.deepEqual(log.hlines, [{ value: 10, label: "Cap" }]);
+});
+
+test("a shared measure has no horizontal line, since its line is a share of the total", () => {
+  const hlines = { orders: { 0.5: "Half" }, rate: { 0.2: "Target" } };
+  const { panels } = buildView(spec, data, { ...state, hlines }, [0, 1]);
+  assert.deepEqual(
+    panels.map((panel) => [panel.measure.name, panel.hlines.map(({ value }) => value)]),
+    [
+      ["orders", []],
+      ["rate", [0.2]],
+      ["orders", []],
+      ["rate", [0.2]],
+    ],
+  );
+});
+
+test("a vertical line is drawn within the drawn periods, in date order", () => {
+  const weeks = {
+    by: [],
+    columns: ["orders"],
+    grains: {
+      week: {
+        dates: ["2026-05-25", "2026-06-01", "2026-06-08"],
+        ends: ["2026-05-31", "2026-06-07", "2026-06-14"],
+        whole: [true, true, false],
+        series: [{ key: [], values: { orders: [2, 7, 5] } }],
+      },
+    },
+  };
+  const vlines = {
+    "2026-06-20": "After",
+    "2026-06-05": "Mid",
+    "2026-05-20": "Before",
+    "2026-05-28": "Early",
+    "2026-06-10": "Partial week",
+  };
+  const drawn = (include_incomplete) =>
+    buildView(
+      spec,
+      weeks,
+      {
+        ...state,
+        measures: ["orders"],
+        ...slots("", "", ""),
+        grain: "week",
+        vlines,
+        include_incomplete,
+        focus: [],
+      },
+      [0, 2],
+    ).vlines;
+  assert.deepEqual(drawn(false), [
+    { day: "2026-05-28", label: "Early" },
+    { day: "2026-06-05", label: "Mid" },
+  ]);
+  assert.deepEqual(drawn(true), [
+    { day: "2026-05-28", label: "Early" },
+    { day: "2026-06-05", label: "Mid" },
+    { day: "2026-06-10", label: "Partial week" },
+  ]);
+});
+
+test("vertical line labels flip left at the right edge and never share a row", () => {
+  const placed = placeLineLabels(
+    [
+      { x: 10, label: "Launch" },
+      { x: 30, label: "Sale" },
+      { x: 200, label: "Checkout release" },
+      { x: 190, label: "" },
+    ],
+    220,
+  );
+  assert.deepEqual(
+    placed.slice(0, 3).map(({ row, anchor, textX }) => [row, anchor, textX]),
+    [
+      [0, "start", 14],
+      [1, "start", 34],
+      [0, "end", 196],
+    ],
+  );
+  assert.deepEqual(placed[3], { x: 190, label: "" });
 });
 
 test("data is ready only for the placed breakouts and the ticked measures' columns", () => {

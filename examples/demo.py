@@ -191,8 +191,9 @@ def _(mo):
     mo.md("""
     ## One chart, one series in focus
 
-    iOS is in focus and the other platforms are gray. Drag the time range slider under the chart to
-    widen the range.
+    iOS is in focus and the other platforms are gray. A vertical line marks the checkout release
+    on June 5, and a horizontal line marks the 3.5% target. Drag the time range slider under the
+    chart to widen the range.
     """)
     return
 
@@ -209,6 +210,8 @@ def _(CuttingBoard, metrics, mo, shop):
             title="iOS conversion fell in early June",
             subtitle="Share of sessions with an order, by platform",
             date_range=("2026-03-01", "2026-06-30"),
+            vlines={"2026-06-05": "Checkout release"},
+            hlines={"conversion_rate": {0.035: "Target"}},
         )
     )
     mo.show_code(focus_view, position="above")

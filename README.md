@@ -136,11 +136,13 @@ Each setting is an argument of `CuttingBoard` and an attribute with the same nam
 | `include_incomplete` | `False` | Draws a week or month cut short at either end of the table. The tick is shown only when there is one. |
 | `focus` | none | One value or a list, of the breakout that colours the lines. The rest turn gray. |
 | `date_range` | all dates | A start and end date, both included: dates or `YYYY-MM-DD` text. |
+| `vlines` | none | A date, a list of dates, or `{date: label}`. Each date gets a vertical line across every chart. |
+| `hlines` | none | `{measure: value}`, `{measure: [values]}` or `{measure: {value: label}}`. Each value gets a horizontal line across that measure's charts. |
 | `title` | `""` (written for you) | Text. |
 | `subtitle` | `""` | Text. |
 | `show_settings` | `True` | Whether the settings card starts open. |
 
-When you assign a setting later, `measures` and `focus` take a list, even for one value, and `date_range` takes a list of two `YYYY-MM-DD` texts.
+When you assign a setting later, `measures` and `focus` take a list, even for one value, and `date_range` takes a list of two `YYYY-MM-DD` texts. `vlines` and `hlines` take the dict forms, `{date: label}` and `{measure: {value: label}}`.
 
 How they fit together:
 
@@ -155,6 +157,27 @@ Two cases warn and fall back, because filtering a table can cause them:
 
 - A `grain` the table cannot serve becomes the table's own grain.
 - A `date_range` that lies wholly outside the table becomes all dates.
+
+## Reference lines
+
+Pass `vlines` and `hlines` to mark dates or values on the charts:
+
+```python
+board = CuttingBoard(
+    table,
+    metrics=["orders", Metric("conversion_rate", formula="orders / sessions")],
+    measures=["orders", "conversion_rate"],
+    vlines={"2026-06-05": "Checkout release"},
+    hlines={"conversion_rate": {0.035: "Target"}},
+)
+```
+
+- A vertical line sits on its date. A week or month sits on its true date, or on its point when the date falls inside the last drawn period. A date outside the table or the date range is not drawn.
+- A horizontal line is drawn only on the charts of its measure, and it stretches the y axis to include its value.
+- A share of the total has no horizontal line, since its values are shares. On a log axis, a value of zero or less is not drawn.
+- A horizontal line keeps its height at every grain, so a monthly chart and a daily one show it at the same value.
+
+A bad date, unknown measure or value that is not a finite number is an error in the call.
 
 ## Read the settings in another cell
 

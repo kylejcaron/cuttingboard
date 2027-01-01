@@ -28,7 +28,8 @@ TABLE = pl.DataFrame(
 
 SETTINGS = (
     "measures lines rows columns grain smooth smooth_method smooth_window share shared_y "
-    "log_scale include_zero include_incomplete focus date_range title subtitle show_settings"
+    "log_scale include_zero include_incomplete focus date_range vlines hlines title subtitle "
+    "show_settings"
 ).split()
 
 
@@ -119,6 +120,8 @@ def test_every_setting_reads_back_as_passed(scale):
         "shared_y": False,
         "focus": ["ios"],
         "date_range": ["2026-06-02", "2026-06-09"],
+        "vlines": {"2026-06-05": "Launch"},
+        "hlines": {"orders": {2.0: "Target"}},
         "title": "Title",
         "subtitle": "Subtitle",
         "include_incomplete": True,
@@ -127,6 +130,26 @@ def test_every_setting_reads_back_as_passed(scale):
     read = _read(_board(**passed))
     assert read == {"log_scale": False, "include_zero": False} | passed
     assert _read(_board(**read)) == read
+
+
+@pytest.mark.parametrize(
+    ("setting", "passed", "read"),
+    [
+        ("vlines", "2026-06-05", {"2026-06-05": ""}),
+        ("vlines", [date(2026, 6, 5), "2026-06-09"], {"2026-06-05": "", "2026-06-09": ""}),
+        ("hlines", {"orders": 2}, {"orders": {2.0: ""}}),
+        ("hlines", {"orders": [2, 3.5]}, {"orders": {2.0: "", 3.5: ""}}),
+    ],
+)
+def test_reference_lines_are_read_back_in_dict_form(setting, passed, read):
+    assert getattr(_board(**{setting: passed}), setting) == read
+
+
+def test_a_bad_reference_line_assignment_keeps_the_old_one():
+    board = _board(hlines={"orders": 2})
+    with pytest.raises(traitlets.TraitError):
+        board.hlines = {"refunds": {1.0: ""}}
+    assert board.hlines == {"orders": {2.0: ""}}
 
 
 @pytest.mark.parametrize(
@@ -175,6 +198,11 @@ def test_several_measures_are_given_a_free_slot(slots, placed):
         ({"labels": ["orders"]}, "labels must be"),
         ({"breakouts": 3}, "breakouts must be"),
         ({"time": 3}, "time must be text"),
+        ({"vlines": "June 5"}, "vlines must be dates"),
+        ({"vlines": 5}, "vlines must be"),
+        ({"hlines": {"refunds": 2}}, "hlines must name measures"),
+        ({"hlines": {"orders": float("nan")}}, "finite"),
+        ({"hlines": {"orders": "high"}}, "hlines must be"),
     ],
 )
 def test_bad_arguments_are_refused_saying_what_is_allowed(settings, allowed):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
@@ -32,6 +33,8 @@ _CHECKED: Final = (
     "include_zero",
     "focus",
     "date_range",
+    "vlines",
+    "hlines",
 )
 
 
@@ -55,6 +58,19 @@ _ARGUMENTS: Final[dict[str, tuple[Any, str]]] = {
         "a dict of names to display names",
     ),
     "date_range": (traitlets.List(traitlets.Unicode()), "[] or a start and end date"),
+    "vlines": (
+        traitlets.Dict(key_trait=traitlets.Unicode(), value_trait=traitlets.Unicode()),
+        "a date, a list of dates, or a dict of dates to labels",
+    ),
+    "hlines": (
+        traitlets.Dict(
+            key_trait=traitlets.Unicode(),
+            value_trait=traitlets.Dict(
+                key_trait=traitlets.Float(), value_trait=traitlets.Unicode()
+            ),
+        ),
+        "a dict of measures to a value, a list of values, or a dict of values to labels",
+    ),
 }
 # the arguments for which None asks for the default
 _OPTIONAL: Final = ("breakouts", "measures", "grain", "smooth_window")
@@ -80,6 +96,48 @@ def _is_range(span: list[str]) -> bool:
     except ValueError:
         return False
     return len(span) == 2 and span == sorted(dates)
+
+
+def _is_day(text: str) -> bool:
+    """Whether `text` is a date written ``YYYY-MM-DD``."""
+    try:
+        return date.fromisoformat(text).isoformat() == text
+    except ValueError:
+        return False
+
+
+def _day_text(day: Any) -> Any:
+    return day.isoformat()[:10] if isinstance(day, date) else day
+
+
+def _dated_lines(value: Any) -> Any:
+    """``vlines`` as ``{date: label}``, from a date, a list, or a dict of dates to labels."""
+    if value is None:
+        return {}
+    if isinstance(value, Mapping):
+        return {_day_text(day): label for day, label in value.items()}
+    if isinstance(value, str | date):
+        value = [value]
+    if not isinstance(value, Iterable):
+        return value
+    return {_day_text(day): "" for day in value}
+
+
+def _value_lines(value: Any) -> Any:
+    """One measure's ``hlines`` as ``{value: label}``, from a value, a list, or a dict."""
+    if isinstance(value, Mapping):
+        return dict(value)
+    listed = _listed(value)
+    return {number: "" for number in (listed if isinstance(listed, list) else [listed])}
+
+
+def _measured_lines(value: Any) -> Any:
+    """``hlines`` as ``{measure: {value: label}}``."""
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        return value
+    return {name: _value_lines(lines) for name, lines in value.items()}
 
 
 def _check_measures(measures: list[str], names: list[str]) -> None:
@@ -124,7 +182,8 @@ def check_settings(settings: dict, spec: dict) -> None:
     ValueError
         Naming what is allowed instead.
     """
-    _check_measures(settings["measures"], [measure["name"] for measure in spec["measures"]])
+    names = [measure["name"] for measure in spec["measures"]]
+    _check_measures(settings["measures"], names)
     values = {breakout["name"]: breakout["values"] for breakout in spec["breakouts"]}
     placed = _check_slots(settings, list(values))
 
@@ -159,6 +218,21 @@ def check_settings(settings: dict, spec: dict) -> None:
             f"date_range must be [] or a start and end date that overlap {first} to {last}; "
             f"got {span!r}"
         )
+
+    # Lines outside the drawn dates or values are left off the charts, not refused.
+    bad_days = [day for day in settings["vlines"] if not _is_day(day)]
+    if bad_days:
+        raise ValueError(f"vlines must be dates written YYYY-MM-DD; got {_options(bad_days)}")
+    unknown = [name for name in settings["hlines"] if name not in names]
+    if unknown:
+        raise ValueError(
+            f"hlines must name measures in {_options(names)}; got {_options(unknown)}"
+        )
+    for name, lines in settings["hlines"].items():
+        if not all(math.isfinite(number) for number in lines):
+            raise ValueError(
+                f"hlines values must be finite numbers; got {list(lines)!r} for {name!r}"
+            )
 
 
 def _metric_list(metrics: Sequence[str | Metric]) -> list[Metric]:
@@ -281,6 +355,12 @@ class CuttingBoard(anywidget.AnyWidget):
         Default ``()``: all in colour, as with None.
     date_range
         Start and end date, both included. Default None: all dates.
+    vlines
+        Dates marked by a vertical line, ``YYYY-MM-DD``: one date, a list of them, or
+        ``{date: label}``. Default None: no lines.
+    hlines
+        Values marked by a horizontal line on a measure's charts, ``{measure: value}``,
+        a list of values, or ``{value: label}``. Default None: no lines.
     title
         Heading. Default ``""``: written from what is drawn.
     subtitle
@@ -321,11 +401,18 @@ class CuttingBoard(anywidget.AnyWidget):
     # The setting replaces the unused `DOMWidget.focus()` method.
     focus = traitlets.List(traitlets.Unicode()).tag(sync=True)  # ty: ignore[incompatible-attribute-override]
     date_range = traitlets.List(traitlets.Unicode()).tag(sync=True)
+    vlines = traitlets.Dict(key_trait=traitlets.Unicode(), value_trait=traitlets.Unicode()).tag(
+        sync=True
+    )
+    hlines = traitlets.Dict(
+        key_trait=traitlets.Unicode(),
+        value_trait=traitlets.Dict(key_trait=traitlets.Float(), value_trait=traitlets.Unicode()),
+    ).tag(sync=True)
     title = traitlets.Unicode("").tag(sync=True)
     subtitle = traitlets.Unicode("").tag(sync=True)
     show_settings = traitlets.Bool(True).tag(sync=True)
 
-    def __init__(
+    def __init__(  # noqa: PLR0913  (one keyword per setting, which is the API)
         self,
         data: Any,
         *,
@@ -348,6 +435,8 @@ class CuttingBoard(anywidget.AnyWidget):
         include_incomplete: bool = False,
         focus: str | Sequence[str] | None = (),
         date_range: Sequence[str | date] | None = None,
+        vlines: str | date | Sequence[str | date] | Mapping[str | date, str] | None = None,
+        hlines: Mapping[str, Any] | None = None,
         title: str = "",
         subtitle: str = "",
         show_settings: bool = True,
@@ -376,6 +465,8 @@ class CuttingBoard(anywidget.AnyWidget):
                 "include_incomplete": include_incomplete,
                 "focus": _listed(focus),
                 "date_range": dates,
+                "vlines": _dated_lines(vlines),
+                "hlines": _measured_lines(hlines),
                 "title": title,
                 "subtitle": subtitle,
                 "show_settings": show_settings,

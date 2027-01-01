@@ -439,11 +439,26 @@ function buildView(spec, data, state, [from, to]) {
   const rowKeys = axis("rows");
   const columnKeys = axis("columns");
   const columns = columnKeys.length;
+  // A measure's horizontal lines are its own values, so a share of the total has none, and a log axis
+  // cannot show a value of zero or less.
+  const hlinesOf = (measure) =>
+    measure.shared
+      ? []
+      : Object.entries(state.hlines[measure.name] ?? {})
+          .map(([value, label]) => ({ value: Number(value), label }))
+          .filter(({ value }) => !(state.log_scale && value <= 0));
   const panels = rowKeys.flatMap((rowKey) =>
     columnKeys.map((columnKey) => {
       const measure = rowKey.measure ?? columnKey.measure ?? measures[0];
       const fixed = [rowKey, columnKey].filter((key) => key.breakout);
-      return { measure, rowKey, columnKey, lines: linesOf(measure, fixed), labels: columns === 1 };
+      return {
+        measure,
+        rowKey,
+        columnKey,
+        lines: linesOf(measure, fixed),
+        hlines: hlinesOf(measure),
+        labels: columns === 1,
+      };
     }),
   );
 
@@ -456,7 +471,9 @@ function buildView(spec, data, state, [from, to]) {
     let hi = -Infinity;
     const lines = group.flatMap((panel) => panel.lines);
     const smoothed = lines.filter((line) => line.colored && line.smoothed).map((line) => line.smoothed);
-    for (const values of [...lines.map((line) => line.values), ...smoothed]) {
+    // A horizontal line is inside the axis, so that it can be seen.
+    const refs = group.flatMap((panel) => panel.hlines.map((line) => line.value));
+    for (const values of [...lines.map((line) => line.values), ...smoothed, refs]) {
       for (const v of values) {
         if (v == null || (log && v <= 0)) continue;
         if (v < lo) lo = v;
@@ -492,6 +509,14 @@ function buildView(spec, data, state, [from, to]) {
     for (const panel of group) Object.assign(panel, { domain, log, includeZero, ticks: labelled });
   }
 
+  // A vertical line is drawn within the drawn periods: from the first one's date to the last one's end.
+  const shownDates = cut(dates);
+  const shownEnds = cut(index.map((i) => grain.ends[i]));
+  const vlines = Object.entries(state.vlines)
+    .filter(([day]) => day >= shownDates[0] && day <= shownEnds.at(-1))
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([day, label]) => ({ day, label }));
+
   return {
     ...layout,
     allDates: dates,
@@ -499,6 +524,7 @@ function buildView(spec, data, state, [from, to]) {
     incomplete: cut(index.map((i) => !grain.whole[i])),
     sparkline: computed(measures[0], []).values,
     panels,
+    vlines,
     columns,
   };
 }
@@ -535,16 +561,33 @@ function timeTicks(first, last, xAt, dayWidth, grain) {
   return ticks;
 }
 
-function drawPanel(panel, { times, grain, width, height, left, showX, noName, toggleFocus }) {
-  const { measure, lines, domain, ticks, log } = panel;
+// Where the labels of vertical lines go, in rows above the plot: right of its line, or left of it where
+// it would pass `right`, in the first row with room. Labels in one row never touch.
+function placeLineLabels(marks, right) {
+  const rowEnds = [];
+  return marks.map((mark) => {
+    if (!mark.label) return mark;
+    const width = mark.label.length * 6.8;
+    const flip = mark.x + 4 + width > right;
+    const from = flip ? mark.x - 4 - width : mark.x + 4;
+    let row = rowEnds.findIndex((end) => end + 4 <= from);
+    if (row < 0) row = rowEnds.length;
+    rowEnds[row] = from + width;
+    return { ...mark, row, anchor: flip ? "end" : "start", textX: flip ? mark.x - 4 : mark.x + 4 };
+  });
+}
+
+function drawPanel(panel, { times, vlines, topRow, grain, width, height, left, showX, noName, toggleFocus }) {
+  const { measure, lines, domain, ticks, log, hlines } = panel;
   // A log chart needs room above its top tick for the word "log".
-  const top = log ? 22 : 8;
+  const inset = log ? 22 : 8;
   const bottom = height - (showX ? 22 : 8);
-  const y = yScale(domain, [top, bottom], log);
+  // The end labels are fitted before the band of vertical line labels is known, so they use the inset.
+  const yEnds = yScale(domain, [inset, bottom], log);
   const labelled = (panel.labels ? lines.filter((line) => !line.context) : [])
-    .map((line) => ({ line, value: line.values.findLast((v) => y(v) != null) }))
+    .map((line) => ({ line, value: line.values.findLast((v) => yEnds(v) != null) }))
     .filter((end) => end.value != null);
-  const ends = fitLabels(labelled, bottom - top).map((end) => {
+  const ends = fitLabels(labelled, bottom - inset).map((end) => {
     const formatted = formatValue(end.value, measure.shownFormat);
     return { ...end, text: noName ? formatted : `${end.line.name} ${formatted}` };
   });
@@ -556,6 +599,17 @@ function drawPanel(panel, { times, grain, width, height, left, showX, noName, to
   const span = times.at(-1) - first || DAY_MS;
   const xAt = (time) => left + ((time - first) / span) * plotWidth;
   const x = (i) => xAt(times[i]);
+  // Vertical line labels sit in a band above the plot, on the top row only; the band moves the plot's top.
+  const marks = placeLineLabels(
+    vlines.map(({ day, label }) => ({
+      x: xAt(Math.min(Date.parse(day), times.at(-1))),
+      label: topRow ? label : "",
+    })),
+    width,
+  );
+  const bandRows = Math.max(0, ...marks.map((mark) => (mark.row ?? -1) + 1));
+  const top = bandRows ? inset + bandRows * 12 + 4 : inset;
+  const y = yScale(domain, [top, bottom], log);
   const svg = s("svg", { width, height });
 
   for (const [v, text] of ticks) {
@@ -579,6 +633,38 @@ function drawPanel(panel, { times, grain, width, height, left, showX, noName, to
       svg.append(s("text", { class: "cb-axis", x, y: bottom + 16, "text-anchor": anchor }, text));
     }
   }
+
+  for (const mark of marks) {
+    svg.append(s("line", { class: "cb-refline", x1: mark.x, x2: mark.x, y1: top, y2: bottom }));
+    if (mark.label) {
+      svg.append(
+        s(
+          "text",
+          {
+            class: "cb-reflabel",
+            x: mark.textX,
+            y: inset + 6 + mark.row * 12,
+            "text-anchor": mark.anchor,
+            "dominant-baseline": "central",
+          },
+          mark.label,
+        ),
+      );
+    }
+  }
+  // Labels of horizontal lines sit on the line at the left, pushed apart where they would collide.
+  const hlineYs = deoverlap(hlines.map(({ value }) => y(value)), bottom);
+  hlines.forEach(({ value, label }, n) => {
+    const text = formatValue(value, measure.shownFormat);
+    svg.append(
+      s("line", { class: "cb-refline", x1: left, x2: left + plotWidth, y1: y(value), y2: y(value) }),
+      s(
+        "text",
+        { class: "cb-reflabel", x: left + 4, y: hlineYs[n], "dominant-baseline": "central" },
+        label ? `${label} ${text}` : text,
+      ),
+    );
+  });
 
   const dot = (i, v, r, line) => s("circle", { cx: x(i), cy: y(v), r, style: `fill: ${line.stroke}` });
 
@@ -679,7 +765,7 @@ function render({ model, el }) {
   const traits = [
     "measures", "lines", "rows", "columns", "grain", "smooth", "smooth_method", "smooth_window",
     "share", "shared_y", "log_scale", "include_zero", "include_incomplete", "focus", "title",
-    "subtitle", "date_range", "show_settings",
+    "subtitle", "date_range", "vlines", "hlines", "show_settings",
   ];
   const set = (values) => {
     for (const [name, value] of Object.entries(values)) model.set(name, value);
@@ -1297,6 +1383,8 @@ function render({ model, el }) {
     const cards = panels.flatMap((panel, n) => {
       const plot = drawPanel(panel, {
         times,
+        vlines: view.vlines,
+        topRow: n < columns,
         grain,
         width,
         height,
@@ -1384,5 +1472,7 @@ function render({ model, el }) {
   };
 }
 
-export { evaluate, formatValue, smooth, niceTicks, logTicks, deoverlap, fitLabels, selection, repairSlots, assignSlot, isReady, buildView, timeTicks };
+export {
+  evaluate, formatValue, smooth, niceTicks, logTicks, deoverlap, fitLabels, selection, repairSlots, assignSlot, isReady, buildView, timeTicks, placeLineLabels,
+};
 export default { render };

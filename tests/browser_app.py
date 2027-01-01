@@ -23,7 +23,15 @@ def _():
         ]
     ]
     table = pl.DataFrame(_rows, schema=["date", "platform", "market", "orders"], orient="row")
-    board = mo.ui.anywidget(CuttingBoard(table, metrics="orders", lines="platform"))
+    board = mo.ui.anywidget(
+        CuttingBoard(
+            table,
+            metrics="orders",
+            lines="platform",
+            vlines={"2026-06-10": "Launch"},
+            hlines={"orders": {25.5: "Target"}},
+        )
+    )
     board  # noqa: B018  (the cell shows the widget)
     return board, mo
 
