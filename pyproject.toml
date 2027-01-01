@@ -8,6 +8,9 @@ version = "0.1.0.dev0"
 description = "An anywidget dashboard for time series and panel data, shown in marimo."
 readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Kyle Caron", email = "kyle.j.caron@gmail.com" }]
 dependencies = [
     "anywidget>=0.9",
     "narwhals>=2.24",
@@ -22,6 +25,10 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering",
 ]
+
+[project.urls]
+Repository = "https://github.com/kylejcaron/cuttingboard"
+Issues = "https://github.com/kylejcaron/cuttingboard/issues"
 
 [dependency-groups]
 dev = [

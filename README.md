@@ -223,3 +223,7 @@ A week or month is drawn if any of its days is in `date_range`.
 - **Six colours.** Values are ordered by the first metric's first column, largest first. From the seventh on, lines are gray.
 - **A static HTML export cannot make new cuts.** Smoothing, focus, grain, scale and date range still work. A new breakout or measure leaves the charts dimmed. Other cells do not update either.
 - **Large pairs are slow.** With two breakouts of about 30 values each over three years, each pick takes 5 to 6 seconds.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

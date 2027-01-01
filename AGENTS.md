@@ -13,6 +13,6 @@
 ## Rules
 
 - `check_settings(settings, spec)` holds every rule for the setting traits (slots, measures, breakouts). The browser repairs slots the same way; `tests/slot_cases.json` is the shared table, and both sides must accept and repair its rows identically.
-- `_spec` and `_data` are the two payloads synced to the browser. Their shape is defined in the design spec under `docs/`; change them there first.
+- `_spec` and `_data` are the two payloads synced to the browser. Their shape is defined in `docs/development/design.md`; change them there first.
 - Formulas are parsed, never evaluated. No text from a caller is ever passed to `eval`, `exec` or a shell.
 - The Python tests run in the default lane; browser tests are marked `slow` and run in their own lane.
