@@ -25,7 +25,8 @@ def _():
     _cities = ["Austin", "Boston", "Chicago", "Denver", "Houston", "Miami"]
     _cities += ["Oakland", "Portland", "Reno", "Seattle", "Tampa", "Tucson"]
     _rows = [(*_row, _cities[(_row[0] - date(2026, 6, 3)).days % 12]) for _row in _rows]
-    _columns = ["date", "platform", "market", "orders", "city"]
+    # "constructor" is also a name that every JavaScript object has.
+    _columns = ["date", "platform", "market", "orders", "constructor"]
     table = pl.DataFrame(_rows, schema=_columns, orient="row")
     board = mo.ui.anywidget(
         CuttingBoard(

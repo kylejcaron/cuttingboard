@@ -332,6 +332,10 @@ function layoutOf(spec, state) {
   };
 }
 
+// The filter on a breakout, if there is one. A name such as "constructor" is also one that every
+// object has, so only a key of its own counts.
+const filterOf = (filters, name) => (Object.hasOwn(filters, name) ? filters[name] : undefined);
+
 // The values of one filter, none without one.
 const pickedValues = (filter = []) => (Array.isArray(filter) ? filter : filter.exclude);
 
@@ -1131,17 +1135,17 @@ function render({ model, el }) {
   // The open breakout's values in the order of the charts, then those filtered on that the table lacks.
   const filterValues = () => {
     const { values } = breakoutByName.get(openFilter);
-    const picked = pickedValues(model.get("filters")[openFilter]);
+    const picked = pickedValues(filterOf(model.get("filters"), openFilter));
     return [...values, ...picked.filter((value) => !values.includes(value))];
   };
   const filterTicks = h("div");
   // Apart from the rest of the menu, so that typing redraws the list and leaves the search box alone.
   const fillTicks = () => {
     const name = openFilter;
-    const picked = pickedValues(model.get("filters")[name]);
+    const picked = pickedValues(filterOf(model.get("filters"), name));
     const typed = searchBox.value.toLowerCase();
     const onchange = (value) => (e) => {
-      const filter = model.get("filters")[name];
+      const filter = filterOf(model.get("filters"), name);
       const others = pickedValues(filter).filter((other) => other !== value);
       writeFilter(name, e.target.checked ? [...others, value] : others, filter !== undefined && !Array.isArray(filter));
     };
@@ -1167,18 +1171,19 @@ function render({ model, el }) {
     const rows = spec.breakouts.flatMap(({ name, label }) => {
       const open = name === openFilter;
       const attrs = { type: "button", class: "cb-item cb-filter-name", "data-key": `filter:${name}` };
+      const filter = filterOf(filters, name);
       const heading = h(
         "button",
         { ...attrs, "aria-expanded": open, onclick: () => openBreakout(name) },
         chevron(),
         h("span", {}, label),
-        ...(filters[name] ? [h("span", { class: "cb-filter-picked cb-muted" }, filterWords(filters[name]))] : []),
+        ...(filter ? [h("span", { class: "cb-filter-picked cb-muted" }, filterWords(filter))] : []),
       );
       if (!open) return [heading];
       searchBox.setAttribute("aria-label", `Search ${label}`);
-      const picked = pickedValues(filters[name]);
-      const excluded = picked.length > 0 && !Array.isArray(filters[name]);
-      const onExclude = (e) => writeFilter(name, pickedValues(model.get("filters")[name]), e.target.checked);
+      const picked = pickedValues(filter);
+      const excluded = picked.length > 0 && !Array.isArray(filter);
+      const onExclude = (e) => writeFilter(name, pickedValues(filterOf(model.get("filters"), name)), e.target.checked);
       const exclude = tickRow("filter-exclude", "Exclude these", excluded, onExclude, !picked.length);
       fillTicks();
       // A box with text in it stays, or nothing on screen would say why the list is short.
@@ -1354,17 +1359,18 @@ function render({ model, el }) {
   // One chip for each filter in force; a click removes it.
   const drawFilters = () => {
     const filters = model.get("filters");
-    const filtered = spec.breakouts.filter(({ name }) => filters[name] !== undefined);
+    const filtered = spec.breakouts.filter(({ name }) => filterOf(filters, name) !== undefined);
     const chips = filtered.map(({ name, label }) => {
-      const not = Array.isArray(filters[name]) ? "" : "not ";
-      const short = `${label}: ${filterWords(filters[name])}`;
+      const filter = filterOf(filters, name);
+      const not = Array.isArray(filter) ? "" : "not ";
+      const short = `${label}: ${filterWords(filter)}`;
       return h(
         "button",
         {
           type: "button",
           class: "cb-filter-chip",
           "data-key": `filter-chip:${name}`,
-          title: `${label}: ${not}${pickedValues(filters[name]).join(", ")}`,
+          title: `${label}: ${not}${pickedValues(filter).join(", ")}`,
           "aria-label": `Remove filter ${short}`,
           onclick: (e) => removeFilter(name, e),
         },

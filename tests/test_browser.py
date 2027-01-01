@@ -152,11 +152,11 @@ def test_readers_choices_reach_python(page):
 def test_a_search_in_a_long_list_stays_while_values_are_ticked(page):
     page.get_by_role("button", name="None").click()
     ticks = page.locator(".cb-filter-menu")
-    ticks.get_by_role("button", name="City").click()
+    ticks.get_by_role("button", name="Constructor").click()
     search = ticks.get_by_role("searchbox")
     search.press_sequentially("TON")
     ticks.get_by_label("Boston").check()
-    expect(page.locator(".cb-filter-chip")).to_have_text(["City: Boston"])
+    expect(page.locator(".cb-filter-chip")).to_have_text(["Constructor: Boston"])
     expect(page.locator(".cb-waiting")).to_have_count(0)
     expect(search).to_have_value("TON")
     expect(ticks.locator("label")).to_have_text(["Exclude these", "Boston", "Houston"])
