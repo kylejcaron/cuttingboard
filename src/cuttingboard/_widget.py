@@ -120,16 +120,20 @@ def _labelled(value: Any, key: Callable[[Any], Any]) -> dict[Any, str]:
 def _texts(value: Any) -> Any:
     """One filter value or several as the text the charts show, and None as none.
 
-    A dict is returned as it is, for the type check to refuse.
+    A dict, or a list within the list, is left as it is for `_check_filters` to refuse.
     """
     if isinstance(value, Mapping):
         return value
     listed = _listed(value)
-    return [
+    texts = []
+    for item in listed if isinstance(listed, list) else [listed]:
         # NaN is the one number that does not equal itself.
-        MISSING if item is None or (isinstance(item, Real) and item != item) else str(item)
-        for item in (listed if isinstance(listed, list) else [listed])
-    ]
+        if item is None or (isinstance(item, Real) and item != item):
+            texts.append(MISSING)
+        else:
+            nested = isinstance(item, Iterable) and not isinstance(item, str)
+            texts.append(item if nested else str(item))
+    return texts
 
 
 def _without_empty(filters: Mapping[str, Any]) -> dict[str, Any]:
@@ -202,7 +206,7 @@ def _check_filters(filters: Filters, breakouts: list[str]) -> None:
         if name not in breakouts:
             raise ValueError(
                 f"filters must name breakouts in {_options(breakouts)}; got {name!r}. "
-                "A column that is not text, category or yes/no must be named in breakouts="
+                "Any other column must be named in breakouts="
             )
         values = picked
         if isinstance(picked, dict) and list(picked) == ["exclude"]:

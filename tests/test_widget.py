@@ -244,6 +244,7 @@ def test_several_measures_are_given_a_free_slot(slots, placed):
         ({"filters": "US"}, "filters must be"),
         ({"filters": {"nope": []}}, "'platform'"),
         ({"filters": {"market": {"exclude": {"only": ["US"]}}}}, "list of text"),
+        ({"filters": {"market": ["US", ["UK"]]}}, "list of text"),
     ],
 )
 def test_bad_arguments_are_refused_saying_what_is_allowed(settings, allowed):
