@@ -156,6 +156,8 @@ over the sums of the matching rows, so a ratio is always a ratio of sums.
   the default range always fits, and it needs no rule of its own.
 - The earlier window may start before the table if it reaches into it and the days it misses fall on weekdays the
   table does not usually have rows on: a Monday-to-Friday table that starts on 3 August can compare September with August.
+- A range that runs past the last day of a daily table ends on that day, and reads back so. Otherwise half of June
+  against all of May would read as a fall.
 - Weekly and monthly tables use their own periods, whole.
 - The subtitle states both windows. Whole months can differ in length, which moves a sum by itself: a
   flat metric is 11% higher in March than in February. The subtitle then adds "(31 days against 28)".
@@ -186,7 +188,8 @@ for charts. No text is run.
   counts against it.
 - Otherwise, if the parent and every driver add up across groups, the drivers are taken as parts of a
   total, such as `new_revenue` and `returning_revenue` of a `revenue` column. What they leave over is a card
-  named "Unattributed", with its own value and contribution. It is not drawn when both read as zero in the parent's
+  named "Unattributed", with its own value and contribution. A part with no rows in a window counts as 0, so a product
+  launched in the later window explains its own growth. It is not drawn when both read as zero in the parent's
   format. A part that lowers the total is given as a formula: `Metric("refund_cost", formula="-refunds")`.
 - A metric adds up across groups if $f(a + b) = f(a) + f(b)$.
 - Any other formula is rewritten as one fraction, and is a ratio if the top and the bottom both add up.
