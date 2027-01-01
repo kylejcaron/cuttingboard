@@ -251,7 +251,7 @@ Three private synced traits carry this; everything else synced is a setting. The
 _view     {html: "<div …>",                          # the tree with its menus
            metrics: [{name, label}],
            dates: ["2026-01-05", "2026-07-05"]}      # first and last day a reader may pick
-_request  {id: 3, settings: {path: ["drivers", "conversion_rate", "platform"]}}   # browser to Python
+_request  {id: 3, picks: [{path: ["drivers", "conversion_rate", "platform"]}]}    # browser to Python; picks not yet answered come first
 _refusal  {id: 3, reason: ""}                        # empty when the request was accepted
 ```
 

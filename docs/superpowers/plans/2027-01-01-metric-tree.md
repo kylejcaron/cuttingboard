@@ -266,7 +266,7 @@ class MetricTree(anywidget.AnyWidget):
   3. Pick "A year earlier" in the comparison. Expect the reason to be visible and the printed path and comparison unchanged.
 
   Add `test_a_new_metric_from_the_browser_starts_a_new_path` to `tests/test_metric_tree.py`: from a path through drivers, set `_request` to
-  `{"id": 1, "settings": {"metric": "orders"}}`. Expect `orders`, its default path, and `_refusal == {"id": 1, "reason": ""}`.
+  `{"id": 1, "picks": [{"metric": "orders"}]}`. Expect `orders`, its default path, and `_refusal == {"id": 1, "reason": ""}`.
 - [ ] **Step 3: Run it.** `uv run pytest tests/test_browser.py -k split_reaches -q`. Expected: no such menu.
 - [ ] **Step 4: Implement the Python side.** An observer on `_request` checks the merged settings with `check_tree_settings`. A request with a
   metric and no path first gets that metric's default path. It sets them together, and always answers with a `_refusal` carrying the request's `id`. Any change of a setting, from either side, rebuilds
