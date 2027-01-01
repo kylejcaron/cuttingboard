@@ -599,11 +599,11 @@ function drawPanel(panel, { times, vlines, topRow, grain, width, height, left, s
   const span = times.at(-1) - first || DAY_MS;
   const xAt = (time) => left + ((time - first) / span) * plotWidth;
   const x = (i) => xAt(times[i]);
-  // Vertical line labels sit in a band above the plot, on the top row only; the band moves the plot's top.
+  // Vertical line labels sit in a band above the plot. Every row reserves the band so that rows sharing a scale line up; only the top row draws the text.
   const marks = placeLineLabels(
     vlines.map(({ day, label }) => ({
       x: xAt(Math.min(Date.parse(day), times.at(-1))),
-      label: topRow ? label : "",
+      label,
     })),
     width,
   );
@@ -636,7 +636,7 @@ function drawPanel(panel, { times, vlines, topRow, grain, width, height, left, s
 
   for (const mark of marks) {
     svg.append(s("line", { class: "cb-refline", x1: mark.x, x2: mark.x, y1: top, y2: bottom }));
-    if (mark.label) {
+    if (topRow && mark.label) {
       svg.append(
         s(
           "text",
