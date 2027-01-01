@@ -138,11 +138,12 @@ Each setting is an argument of `CuttingBoard` and an attribute with the same nam
 | `date_range` | all dates | A start and end date, both included: dates or `YYYY-MM-DD` text. |
 | `vlines` | none | A date, a list of dates, or `{date: label}`. Each date gets a vertical line across every chart. |
 | `hlines` | none | `{measure: value}`, `{measure: [values]}` or `{measure: {value: label}}`. Each value gets a horizontal line across that measure's charts. |
+| `filters` | none | `{breakout: values}`. The charts sum only the rows that match. See [Filters](#filters). |
 | `title` | `""` (written for you) | Text. |
 | `subtitle` | `""` | Text. |
 | `show_settings` | `True` | Whether the settings card starts open. |
 
-When you assign a setting later, `measures` and `focus` take a list, even for one value, and `date_range` takes a list of two `YYYY-MM-DD` texts. `vlines` and `hlines` take the dict forms, `{date: label}` and `{measure: {value: label}}`.
+When you assign a setting later, `measures` and `focus` take a list, even for one value, and `date_range` takes a list of two `YYYY-MM-DD` texts. `vlines` and `hlines` take the dict forms, `{date: label}` and `{measure: {value: label}}`. `filters` takes the form that reads back, with lists of text: `{"market": ["US"]}` or `{"market": {"exclude": ["US"]}}`.
 
 How they fit together:
 
@@ -153,10 +154,48 @@ How they fit together:
 
 A bad setting raises `ValueError` in the call, with the allowed values in the message. Assigning one later raises `traitlets.TraitError` and keeps the old value.
 
-Two cases warn and fall back, because filtering a table can cause them:
+Three cases warn and do not raise, because filtering a table can cause them:
 
 - A `grain` the table cannot serve becomes the table's own grain.
 - A `date_range` that lies wholly outside the table becomes all dates.
+- A filter that keeps none of a breakout's values stays as it is.
+
+## Filters
+
+A filter narrows the charts to some values of a breakout, whether or not that breakout is on lines, rows or columns. Every total, share and ratio is worked out over the rows that are left. This cell uses the same `cube`:
+
+```python
+filtered = mo.ui.anywidget(
+    CuttingBoard(
+        cube,
+        metrics="orders",
+        lines="platform",
+        filters={"market": "US", "platform": {"exclude": "web"}},
+    )
+)
+filtered
+```
+
+`filtered.filters` reads back as `{"market": ["US"], "platform": {"exclude": ["web"]}}`.
+
+| Value | Keeps rows where the breakout is |
+|---|---|
+| `"US"` or `["US", "UK"]` | any of these |
+| `{"exclude": "US"}` or `{"exclude": ["US"]}` | none of these |
+
+- Filters on several breakouts are combined with "and".
+- Values are compared as the text the charts show, so `False` is `"False"` and a store ID `12` is `"12"`.
+- A missing value is the value `(missing)`, which the call also takes as `None` inside a list. So excluding `US` keeps the rows with no market.
+- An empty list or a bare `None`, as from a multiselect or dropdown with nothing picked, is no filter.
+- A value that is not in the table stays in the setting and matches no rows. The call warns when the filter on a breakout keeps none of its values.
+
+The reader sets filters with the Filters button in the settings card. Each filter in force is shown under the card, and a click on it removes it. A `focus` value that is filtered out has no effect until it is back.
+
+Keep in mind:
+
+- A filter can use only the columns in the table, so ask for them when you query.
+- With a metric such as completed orders ÷ orders, filtering on order status gives 100% or nothing. Leave the status column out of `breakouts`.
+- Whole-number IDs in a column that also has missing values can arrive as decimals, so they are `"12.0"` and not `"12"`. Cast the column to text first.
 
 ## Reference lines
 
@@ -218,8 +257,8 @@ A week or month is drawn if any of its days is in `date_range`.
 - **Unique counts cannot be summed.** Users counted per platform do not add up to total users, so do not pass them as a measure.
 - **Levels are wrong when summed over time.** Active subscribers at the end of each day do not add up to a week or a month. Use such a measure at the table's own grain.
 - **Weeks start on Monday**, unless the table is weekly.
-- **Six colours.** Values are ordered by the first metric's first column, largest first. From the seventh on, lines are gray.
-- **A static HTML export cannot make new cuts.** Smoothing, focus, grain, scale and date range still work. A new breakout or measure leaves the charts dimmed. Other cells do not update either.
+- **Six colours.** Values are ordered by the first metric's first column, largest first. The six largest keep their colours. The others are gray, unless a filter leaves colours free.
+- **A static HTML export cannot make new cuts.** Smoothing, focus, grain, scale and date range still work. A new breakout, measure or filter leaves the charts dimmed until it is undone. Other cells do not update either.
 - **Large pairs are slow.** With two breakouts of about 30 values each over three years, each pick takes 5 to 6 seconds.
 
 ## License

@@ -84,6 +84,31 @@ def test_readers_choices_reach_python(page):
         page.locator(".cb-menu .cb-item", has_text=item).click()
 
     expect(printed).to_contain_text("lines=[platform] rows=[] columns=[]")
+    ticks = page.locator(".cb-filter-menu")
+    page.get_by_role("button", name="None").click()
+    ticks.get_by_role("button", name="Market").click()
+    ticks.get_by_label("US").check()
+    expect(printed).to_contain_text("filters={'market': ['US']} series=2 orders=1786")
+    chips = page.locator(".cb-filter-chip")
+    expect(chips).to_have_text(["Market: US"])
+
+    # A second tick made without waiting for the first one's sums counts too.
+    ticks.get_by_label("US").uncheck()
+    ticks.get_by_label("US").check()
+    ticks.get_by_label("<b>UK</b>").check()
+    expect(printed).to_contain_text("filters={'market': ['US', '<b>UK</b>']} series=2 orders=3012")
+
+    ticks.get_by_label("Exclude these").check()
+    expect(page.locator(".cb-empty")).to_be_visible()
+    expect(page.locator(".cb-panel")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(chips).to_have_text(["Market: not US and <b>UK</b>"])
+    expect(chips.locator("b")).to_have_count(0)
+    page.get_by_role("button", name="Remove filter Market: not US and <b>UK</b>").click()
+    expect(printed).to_contain_text("filters={} series=2 orders=3012")
+    expect(page.locator(".cb-panel svg")).to_be_visible()
+    expect(page.locator(".cb-empty")).to_be_hidden()
+
     pick("rows", "Market")
     expect(printed).to_contain_text("rows=[market] columns=[] grain=day window=7")
     expect(printed).to_contain_text(TOTAL)
@@ -121,6 +146,19 @@ def test_readers_choices_reach_python(page):
     day.press("Enter")
     expect(printed).to_contain_text("grain=day window=7")
     expect(day).to_be_focused()
+
+
+def test_a_search_in_a_long_list_stays_while_values_are_ticked(page):
+    page.get_by_role("button", name="None").click()
+    ticks = page.locator(".cb-filter-menu")
+    ticks.get_by_role("button", name="City").click()
+    search = ticks.get_by_role("searchbox")
+    search.press_sequentially("TON")
+    ticks.get_by_label("Boston").check()
+    expect(page.locator(".cb-filter-chip")).to_have_text(["City: Boston"])
+    expect(page.locator(".cb-waiting")).to_have_count(0)
+    expect(search).to_have_value("TON")
+    expect(ticks.locator("label")).to_have_text(["Exclude these", "Boston", "Houston"])
 
 
 def test_the_menu_follows_a_switch_to_the_dark_theme(page):

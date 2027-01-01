@@ -308,6 +308,38 @@ test("a flat series with float noise gets a finite axis", () => {
   }
 });
 
+test("only values with sums are drawn", () => {
+  const { day } = data.grains;
+  const kept = day.series.filter(({ key }) => !key.includes("android") && !key.includes("CA"));
+  const filtered = { ...data, grains: { day: { ...day, series: kept } } };
+  const settings = { ...state, measures: ["orders"], columns: "", focus: ["android"] };
+  const { panels, legend, focus } = buildView(spec, filtered, settings, [0, 1]);
+  assert.deepEqual(
+    panels.map((panel) => [panel.rowKey.value, panel.lines.map((line) => [line.name, line.colored])]),
+    [["US", [["ios", true]]]],
+  );
+  assert.deepEqual(legend, [{ value: "ios", color: "var(--cb-c1)" }]);
+  assert.deepEqual(focus, []);
+});
+
+test("small values take the colours left free", () => {
+  const values = Array.from({ length: 8 }, (_, i) => `v${i + 1}`);
+  const eight = { ...spec, breakouts: [{ name: "x", label: "X", values }] };
+  const rows = [
+    // [values with sums, their colours]
+    [["v2", "v7", "v8"], ["--cb-c2", "--cb-c1", "--cb-c3"]],
+    [values, ["--cb-c1", "--cb-c2", "--cb-c3", "--cb-c4", "--cb-c5", "--cb-c6", null, null]],
+  ];
+  for (const [sent, colors] of rows) {
+    const sums = sumsOf({ orders: [1] });
+    sums.by = ["x"];
+    sums.grains.day.series = [null, ...sent].map((value) => ({ key: [value], values: { orders: [1] } }));
+    const { legend } = buildView(eight, sums, { ...plain, lines: "x" }, [0, 0]);
+    // Past the six colours, a value is gray.
+    assert.deepEqual(legend, sent.map((value, i) => ({ value, color: colors[i] ? `var(${colors[i]})` : "#8a8a8a" })));
+  }
+});
+
 test("values containing a separator stay separate lines", () => {
   const odd = {
     ...spec,
@@ -403,17 +435,27 @@ test("vertical line labels flip left at the right edge and stack only when they 
   assert.ok(narrow.anchor === "start" && narrow.textX >= 0 && end <= 180.001, JSON.stringify(narrow));
 });
 
-test("data is ready only for the placed breakouts and the ticked measures' columns", () => {
-  const byPlatform = { by: ["platform"], columns: ["orders"] };
+test("data is ready only for the placed breakouts, the ticked measures' columns and the filters", () => {
+  const sent = (by, filters = {}) => ({ by, columns: ["orders"], filters });
+  const byPlatform = sent(["platform"]);
+  const filtered = sent(["platform"], { market: ["US"] });
+  const onLines = slots("platform", "", "");
   const rows = [
-    [byPlatform, ["orders"], slots("platform", "", ""), true],
-    [byPlatform, ["orders"], slots("platform", "market", ""), false],
-    [byPlatform, ["orders"], slots("", "", ""), false],
-    [byPlatform, ["orders"], slots("market", "", ""), false],
-    [byPlatform, ["rate"], slots("platform", "", ""), false],
-    [{ by: ["platform", "market"], columns: ["orders"] }, ["orders"], slots("market", "platform", ""), true],
+    // [sums sent, measures, slots, filters, ready]
+    [byPlatform, ["orders"], onLines, {}, true],
+    [byPlatform, ["orders"], slots("platform", "market", ""), {}, false],
+    [byPlatform, ["orders"], slots("", "", ""), {}, false],
+    [byPlatform, ["orders"], slots("market", "", ""), {}, false],
+    [byPlatform, ["rate"], onLines, {}, false],
+    [sent(["platform", "market"]), ["orders"], slots("market", "platform", ""), {}, true],
+    [filtered, ["orders"], onLines, { market: ["US"] }, true],
+    [filtered, ["orders"], onLines, {}, false],
+    [filtered, ["orders"], onLines, { market: { exclude: ["US"] } }, false],
+    // A static export sorts the keys.
+    [sent(["platform"], { market: ["US"], channel: ["ads"] }), ["orders"], onLines, { channel: ["ads"], market: ["US"] }, true],
   ];
-  for (const [sent, measures, placed, expected] of rows) {
-    assert.equal(isReady(sent, spec, { measures, ...placed }), expected, JSON.stringify({ sent, measures, placed }));
+  for (const [data, measures, placed, filters, expected] of rows) {
+    const settings = { measures, ...placed, filters };
+    assert.equal(isReady(data, spec, settings), expected, JSON.stringify({ data, settings }));
   }
 });

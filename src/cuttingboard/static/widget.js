@@ -14,6 +14,7 @@ const DAY_MS = 86400000;
 const GRAIN_WORDS = { day: "Day", week: "Week", month: "Month" };
 const SLOTS = ["lines", "rows", "columns"];
 const SLOT_NAMES = { lines: "Lines", rows: "Rows", columns: "Columns" };
+const SEARCH_FROM = 10; // a filter's list with more values than this has a search box
 
 function smooth(values, kind, window) {
   if (kind === "rolling") {
@@ -319,20 +320,26 @@ function layoutOf(spec, state) {
     breakoutByName,
     placed,
     coloured,
-    focus: state.focus,
     measures,
     canShare,
     faceted: Boolean(rowBreakout || columnBreakout),
   };
 }
 
-// Whether `_data` holds what the settings ask for: the placed breakouts and the measures' columns.
+// The same text for the same filters, in any order of their breakouts: a static export sorts keys.
+const filtersText = (filters) => JSON.stringify(Object.keys(filters).sort().map((name) => [name, filters[name]]));
+
+// The values of one filter, none without one.
+const pickedValues = (filter = []) => (Array.isArray(filter) ? filter : filter.exclude);
+
+// Whether `_data` holds what the settings ask for: the placed breakouts, the measures' columns and the filters.
 function isReady(data, spec, state) {
   const by = spec.breakouts.filter((b) => SLOTS.some((slot) => state[slot] === b.name));
   const columns = new Set(data.columns);
   return (
     by.length === data.by.length &&
     by.every((b, i) => b.name === data.by[i]) &&
+    filtersText(data.filters) === filtersText(state.filters) &&
     spec.measures.every((m) => !state.measures.includes(m.name) || m.components.every((c) => columns.has(c)))
   );
 }
@@ -347,7 +354,7 @@ function drawnPeriods(grain, includeIncomplete) {
 // Everything that is drawn: the layout, the series and the grid of panels. `data` must be ready.
 function buildView(spec, data, state, [from, to]) {
   const layout = layoutOf(spec, state);
-  const { slots, breakoutByName, placed, focus, measures } = layout;
+  const { slots, breakoutByName, placed, coloured, measures } = layout;
   const grain = data.grains[state.grain];
   const { pick, dates, ends } = drawnPeriods(grain, state.include_incomplete);
   // Smoothing and the other transforms run on the drawn periods; only then is it cut to the selection.
@@ -359,6 +366,22 @@ function buildView(spec, data, state, [from, to]) {
   );
   const cut = (ys) => ys.slice(from, to + 1);
   const lineBreakout = breakoutByName.get(slots.lines);
+
+  // Only values with sums are drawn: a filter can leave some of a breakout's values without any.
+  const present = new Map(
+    data.by.map((name, i) => {
+      const found = new Set(grain.series.map(({ key }) => key[i]));
+      return [name, breakoutByName.get(name).values.filter((value) => found.has(value))];
+    }),
+  );
+  // The six largest values keep their colours; the others take the colours left free, in order.
+  const shown = coloured ? present.get(coloured.name) : [];
+  const own = (value) => PALETTE[coloured.values.indexOf(value)];
+  const taken = new Set(shown.map(own));
+  const free = PALETTE.filter((color) => !taken.has(color)).values();
+  const legend = shown.map((value) => ({ value, color: own(value) ?? free.next().value ?? GRAY }));
+  const colorOf = new Map(legend.map(({ value, color }) => [value, color]));
+  const focus = state.focus.filter((value) => colorOf.has(value));
 
   // Raw columns for a list of fixed breakout values (none, one or two); undefined if absent.
   // A key has one entry per breakout in `data.by`; null means summed over it.
@@ -412,18 +435,13 @@ function buildView(spec, data, state, [from, to]) {
     if (focus.length && !focused) return gray(series, 1.2);
     return { ...series, stroke: series.color, width: focused ? 2.4 : 1.8, focused, colored: true };
   };
-  const valueAttrs = (breakout, value) => ({
-    name: value,
-    color: PALETTE[breakout.values.indexOf(value)] ?? GRAY,
-    focusable: true,
-  });
+  const valueAttrs = (value) => ({ name: value, color: colorOf.get(value), focusable: true });
 
   const linesOf = (measure, fixed) => {
     if (lineBreakout) {
-      const lines = lineBreakout.values
-        .map((value) =>
-          line(measure, [...fixed, { breakout: lineBreakout, value }], fixed, valueAttrs(lineBreakout, value)),
-        )
+      const lines = present
+        .get(lineBreakout.name)
+        .map((value) => line(measure, [...fixed, { breakout: lineBreakout, value }], fixed, valueAttrs(value)))
         .filter(Boolean)
         .map(style);
       // Unfocused first, so focused lines sit on top.
@@ -433,10 +451,11 @@ function buildView(spec, data, state, [from, to]) {
     // One breakout across the grid: its own value, over the others when the axis is shared.
     if (placed.length === 1) {
       const [{ breakout, value }] = fixed;
-      const main = line(measure, fixed, [], valueAttrs(breakout, value));
+      const main = line(measure, fixed, [], valueAttrs(value));
       const own = main ? [style(main)] : [];
       if (!state.shared_y) return own;
-      const behind = breakout.values
+      const behind = present
+        .get(breakout.name)
         .filter((other) => other !== value)
         .map((other) => line(measure, [{ breakout, value: other }], [], { name: other, context: true }))
         .filter(Boolean)
@@ -452,7 +471,7 @@ function buildView(spec, data, state, [from, to]) {
   const axis = (slot) => {
     if (slots[slot] === "measures") return measures.map((measure) => ({ measure }));
     const breakout = breakoutByName.get(slots[slot]);
-    return breakout ? breakout.values.map((value) => ({ breakout, value })) : [{}];
+    return breakout ? present.get(breakout.name).map((value) => ({ breakout, value })) : [{}];
   };
   const rowKeys = axis("rows");
   const columnKeys = axis("columns");
@@ -535,6 +554,8 @@ function buildView(spec, data, state, [from, to]) {
 
   return {
     ...layout,
+    legend,
+    focus,
     dates: cut(dates),
     incomplete: cut(pick(grain.whole.map((whole) => !whole))),
     sparkline: computed(measures[0], []).values,
@@ -765,7 +786,7 @@ function render({ model, el }) {
   const traits = [
     "measures", "lines", "rows", "columns", "grain", "smooth", "smooth_method", "smooth_window",
     "share", "shared_y", "log_scale", "include_zero", "include_incomplete", "focus", "title",
-    "subtitle", "date_range", "vlines", "hlines", "show_settings",
+    "subtitle", "date_range", "vlines", "hlines", "show_settings", "filters",
   ];
   const set = (values) => {
     for (const [name, value] of Object.entries(values)) model.set(name, value);
@@ -797,7 +818,17 @@ function render({ model, el }) {
     set({ focus: focus.includes(value) ? focus.filter((v) => v !== value) : [...focus, value] });
   };
 
+  // An empty list is no filter, so its breakout's key goes; Python takes no empty list.
+  const writeFilter = (name, values, exclude) => {
+    const next = { ...model.get("filters") };
+    if (values.length) next[name] = exclude ? { exclude: values } : values;
+    else delete next[name];
+    set({ filters: next });
+  };
+
   let openMenu = null; // the name of the popover that is open
+  // The breakout whose values the filter menu shows. It and the search box outlive the menu's redraws.
+  let openFilter = breakoutNames.length === 1 ? breakoutNames[0] : null;
   // The settings card is built once; only the placement controls are rebuilt on each draw.
   // `data-menu` marks a button that opens the popover; `data-key` lets focus survive a redraw.
   const chevron = () =>
@@ -843,7 +874,11 @@ function render({ model, el }) {
   const [zeroBox, zeroLabel] = checkbox("include_zero", "Include zero");
   const [incompleteBox, incompleteLabel] = checkbox("include_incomplete", "Incomplete periods");
 
+  const filtersPick = dropdown("filters", "None");
+
   const measuresField = field("Measures", measuresPick);
+  const filtersField = field("Filters", filtersPick);
+  filtersField.hidden = !breakoutNames.length;
   const grainField = field("Grain", h("span", { class: "cb-seg" }, ...grainButtons));
   grainField.hidden = grains.length < 2;
   const row = (...groups) => h("div", { class: "cb-settings-row" }, ...groups);
@@ -893,7 +928,7 @@ function render({ model, el }) {
       );
     };
     const map = h("div", { class: "cb-map" }, swapButton(), cell("columns"), cell("rows"), cell("lines", squiggle()));
-    return [row(group(measuresField, grainField), h("div", { class: "cb-group cb-map-group" }, map))];
+    return [row(group(measuresField, grainField, filtersField), h("div", { class: "cb-group cb-map-group" }, map))];
   };
 
   const optionGroup = (name, ...controls) =>
@@ -929,6 +964,8 @@ function render({ model, el }) {
   const keys = h("div", { class: "cb-keys" });
   const legend = h("div", { class: "cb-legend" }, chips, keys);
   const grid = h("div", { class: "cb-grid" });
+  const filterLine = h("div", { class: "cb-filters" });
+  const empty = h("div", { class: "cb-empty" }, "No rows match these filters.");
 
   // The time range slider: a track with a sparkline, the selected band and two handles.
   const spark = s("path", { class: "cb-spark" });
@@ -959,14 +996,16 @@ function render({ model, el }) {
   const menu = h("div", { class: "cb-menu" });
   const tip = h("div", { class: "cb-tip" });
   // The legend and the slider stay out of sight until there are sums to draw them from.
-  menu.hidden = tip.hidden = legend.hidden = range.hidden = true;
+  menu.hidden = tip.hidden = legend.hidden = range.hidden = empty.hidden = true;
 
   const root = h(
     "div",
     { class: "cb" },
     h("div", { class: "cb-head" }, headtext, settingsToggle),
     settings,
+    filterLine,
     legend,
+    empty,
     grid,
     range,
     menu,
@@ -1070,7 +1109,67 @@ function render({ model, el }) {
     });
   };
 
-  const menuRows = { measures: measureRows, smoothing: smoothingRows };
+  const tickRow = (key, text, checked, onchange, disabled = false) => {
+    const input = h("input", { type: "checkbox", "data-key": key, onchange });
+    input.checked = checked;
+    input.disabled = disabled;
+    return h("div", { class: "cb-item" }, h("label", {}, input, h("span", {}, text)));
+  };
+
+  // The open breakout's values in the order of the charts, then those filtered on that the table lacks.
+  const filterValues = () => {
+    const { values } = breakoutByName.get(openFilter);
+    const picked = pickedValues(model.get("filters")[openFilter]);
+    return [...values, ...picked.filter((value) => !values.includes(value))];
+  };
+  const filterTicks = h("div");
+  // Apart from the rest of the menu, so that typing redraws the list and leaves the search box alone.
+  const fillTicks = () => {
+    const name = openFilter;
+    const picked = pickedValues(model.get("filters")[name]);
+    const typed = searchBox.value.toLowerCase();
+    const onchange = (value) => (e) => {
+      const filter = model.get("filters")[name];
+      const others = pickedValues(filter).filter((other) => other !== value);
+      writeFilter(name, e.target.checked ? [...others, value] : others, filter !== undefined && !Array.isArray(filter));
+    };
+    filterTicks.replaceChildren(
+      ...filterValues()
+        .filter((value) => value.toLowerCase().includes(typed))
+        .map((value) => tickRow(`filter-value:${value}`, value, picked.includes(value), onchange(value))),
+    );
+  };
+  const searchAttrs = { type: "search", class: "cb-search", placeholder: "Search", "data-key": "filter-search" };
+  const searchBox = h("input", { ...searchAttrs, oninput: fillTicks });
+
+  const openBreakout = (name) => {
+    openFilter = openFilter === name ? null : name;
+    searchBox.value = "";
+    renderMenu();
+    menu.querySelector(`[data-key="${CSS.escape(`filter:${name}`)}"]`).focus();
+  };
+
+  // Every breakout, with the values of the open one under its name.
+  const filterRows = () => {
+    const filters = model.get("filters");
+    const rows = spec.breakouts.flatMap(({ name, label }) => {
+      const open = name === openFilter;
+      const attrs = { type: "button", class: "cb-item cb-filter-name", "data-key": `filter:${name}` };
+      const heading = h("button", { ...attrs, "aria-expanded": open, onclick: () => openBreakout(name) }, chevron(), label);
+      if (!open) return [heading];
+      searchBox.setAttribute("aria-label", `Search ${label}`);
+      const picked = pickedValues(filters[name]);
+      const excluded = picked.length > 0 && !Array.isArray(filters[name]);
+      const onExclude = (e) => writeFilter(name, pickedValues(model.get("filters")[name]), e.target.checked);
+      const exclude = tickRow("filter-exclude", "Exclude these", excluded, onExclude, !picked.length);
+      fillTicks();
+      const search = filterValues().length > SEARCH_FROM ? [searchBox] : [];
+      return [heading, h("div", { class: "cb-filter-values" }, ...search, exclude, filterTicks)];
+    });
+    return [h("div", { class: "cb-filter-menu" }, ...rows)];
+  };
+
+  const menuRows = { measures: measureRows, smoothing: smoothingRows, filters: filterRows };
 
   const renderMenu = () => {
     // A menu whose button has disappeared closes with it.
@@ -1080,16 +1179,22 @@ function render({ model, el }) {
       node.setAttribute("aria-expanded", node.dataset.menu === openMenu);
     }
     menu.hidden = !openMenu;
+    // What is typed in the search box lasts as long as the filter menu is open.
+    if (openMenu !== "filters") searchBox.value = "";
     if (!openMenu) return;
-    // Re-rendering must keep the scroll position.
+    // Re-rendering must keep the scroll position, and the caret in the search box, which loses it
+    // when it leaves the page.
     const scroll = menu.scrollTop;
+    const { selectionStart, selectionEnd, selectionDirection } = searchBox;
     menu.replaceChildren(...(menuRows[openMenu]?.() ?? slotRows(openMenu)));
     menu.scrollTop = scroll;
+    searchBox.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
 
     const anchor = button.getBoundingClientRect();
     const box = root.getBoundingClientRect();
     menu.style.minWidth = `${anchor.width}px`;
-    menu.style.left = `${anchor.left - box.left}px`;
+    // Kept inside the widget, where its button stands near the right edge.
+    menu.style.left = `${Math.max(0, Math.min(anchor.left - box.left, box.width - menu.offsetWidth))}px`;
     menu.style.top = `${anchor.bottom - box.top + 4}px`;
   };
 
@@ -1215,17 +1320,42 @@ function render({ model, el }) {
     incompleteBox.checked = model.get("include_incomplete");
   };
 
-  const drawLegend = ({ coloured, focus, panels }) => {
+  // One chip for each filter in force; a click removes it.
+  const drawFilters = () => {
+    const filters = model.get("filters");
+    const filtered = spec.breakouts.filter(({ name }) => filters[name] !== undefined);
+    const chips = filtered.map(({ name, label }) => {
+      const values = pickedValues(filters[name]);
+      const not = Array.isArray(filters[name]) ? "" : "not ";
+      const short = `${label}: ${not}${listLabel(values.map((value) => ({ label: value })))}`;
+      return h(
+        "button",
+        {
+          type: "button",
+          class: "cb-filter-chip",
+          title: `${label}: ${not}${values.join(", ")}`,
+          "aria-label": `Remove filter ${short}`,
+          onclick: () => writeFilter(name, []),
+        },
+        short,
+      );
+    });
+    filterLine.replaceChildren(...chips);
+    filterLine.hidden = !chips.length;
+    filtersPick.firstChild.textContent = filtered.length ? listLabel(filtered) : "None";
+  };
+
+  const drawLegend = ({ coloured, legend: values, focus, panels }) => {
     chips.hidden = !coloured;
     if (coloured) {
-      const buttons = coloured.values.map((value, i) =>
+      const buttons = values.map(({ value, color }) =>
         h(
           "button",
           {
             type: "button",
             class: "cb-chip",
             "aria-pressed": focus.includes(value),
-            style: `--cb-chip: ${PALETTE[i] ?? GRAY}`,
+            style: `--cb-chip: ${color}`,
             onclick: () => toggleFocus(value),
           },
           h("span", { class: "cb-swatch" }),
@@ -1341,7 +1471,7 @@ function render({ model, el }) {
       }
       if (breakout !== view.coloured) return [value];
       const muted = view.focus.length && !view.focus.includes(value);
-      const color = muted ? "var(--cb-muted)" : (PALETTE[breakout.values.indexOf(value)] ?? GRAY);
+      const color = muted ? "var(--cb-muted)" : view.legend.find((entry) => entry.value === value).color;
       return [h("span", { style: `color: ${color}` }, value)];
     };
     // With rows and columns both in use, rows are named once, in a heading across the grid.
@@ -1397,15 +1527,24 @@ function render({ model, el }) {
     // While the sums for a new cut are on their way, only the settings change; the rest is dimmed.
     const ready = isReady(data, spec, state);
     const focusKey = root.getRootNode().activeElement?.dataset?.key;
-    drawSettings(layoutOf(spec, state));
-    if (ready) {
+    const layout = layoutOf(spec, state);
+    drawSettings(layout);
+    drawFilters();
+    // With no row to sum there is nothing to draw but the filters, which are the way back.
+    const noRows = ready && !data.grains[state.grain].series.length;
+    if (ready) empty.hidden = !noRows;
+    if (noRows) {
+      drawTitle(layout);
+      grid.replaceChildren();
+      legend.hidden = range.hidden = tip.hidden = true;
+    } else if (ready) {
       const view = buildView(spec, data, state, currentRange());
       drawTitle(view);
       drawLegend(view);
       drawGrid(view);
       drawRange(view);
     }
-    for (const node of [headtext, legend, grid, range]) node.classList.toggle("cb-waiting", !ready);
+    for (const node of [headtext, legend, empty, grid, range]) node.classList.toggle("cb-waiting", !ready);
     renderMenu();
     if (focusKey) root.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
   };
