@@ -22,14 +22,11 @@ import {
 
 const slots = (lines, rows, columns) => ({ lines, rows, columns });
 
+// Cases the Python side reads too, so that both write the same numbers.
+const numberCases = JSON.parse(readFileSync(new URL("number_cases.json", import.meta.url)));
+
 test("a tree is calculated per date, with gaps for missing parts and division by zero", () => {
-  const rows = [
-    [["/", "a", "b"], { a: [1, null, 1], b: [2, 2, 0] }, [0.5, null, null]],
-    [["*", ["-", "a", "b"], 100], { a: [3, 5], b: [1, null] }, [200, null]],
-    [["+", ["-", 0, "a"], 1.5], { a: [1, -2] }, [0.5, 3.5]],
-    ["a", { a: [4, null] }, [4, null]],
-  ];
-  for (const [tree, columns, expected] of rows) assert.deepEqual(evaluate(tree, columns), expected);
+  for (const [tree, columns, expected] of numberCases.formula) assert.deepEqual(evaluate(tree, columns), expected);
 });
 
 test("smoothing", () => {
@@ -78,27 +75,9 @@ test("a reference value is shown as it was given", () => {
 });
 
 test("a value is shown short, and never as zero when it is not", () => {
-  const rows = [
-    // [value, format, shown]
-    [0, "number", "0"],
-    [-5.6e-17, "number", "0"],
-    [0.00004, "percent", "0.004%"],
-    [0.0006, "percent", "0.1%"],
-    [0, "percent", "0.0%"],
-    [0.004, "number", "0.004"],
-    [0.0044, "number", "0.0044"],
-    [0.05, "number", "0.05"],
-    [-0.04, "number", "-0.04"],
-    [1.25, "number", "1.3"],
-    [999.6, "number", "1.0k"],
-    [999960, "number", "1.0M"],
-    [-2.5e12, "number", "-2.5T"],
-    [0.004, "currency", "$0.004"],
-    [0.05, "currency", "$0.05"],
-    [999.999, "currency", "$1.0k"],
-    [999960000, "currency", "$1.0B"],
-  ];
-  for (const [value, format, shown] of rows) assert.equal(formatValue(value, format), shown, `${value} ${format}`);
+  for (const [value, format, shown] of numberCases.format) {
+    assert.equal(formatValue(value, format), shown, `${value} ${format}`);
+  }
 });
 
 test("end labels that do not all fit: focused lines first, then coloured ones, in their order", () => {

@@ -106,6 +106,19 @@ def test_every_cut_is_a_group_by_sum(make):
     assert sessions == {(): {"sessions": [1050, 1050]}}
 
 
+def test_a_branch_sums_the_rows_of_its_values(make):
+    combos = [("ios", "US", 1), ("ios", "UK", 2), ("web", "US", 4), ("web", "UK", 8)]
+    rows = [(day, *combo) for day in _days(date(2026, 6, 1), date(2026, 6, 2)) for combo in combos]
+    days, platforms, markets, orders = (list(column) for column in zip(*rows, strict=True))
+    cube = _cube(make({"date": days, "platform": platforms, "market": markets, "orders": orders}))
+
+    assert cube.branch(["orders"], {}, None) == {None: {"orders": [15, 15]}}
+    assert cube.branch(["orders"], {"platform": "ios"}, "market") == {
+        "US": {"orders": [1, 1]},
+        "UK": {"orders": [2, 2]},
+    }
+
+
 def test_missing_values_are_skipped_and_never_zero(make):
     rows: list[tuple[date, str | None, float | None]] = []
     for day in _days(date(2026, 6, 1), date(2026, 6, 14)):
@@ -155,6 +168,8 @@ def test_one_saturday_does_not_make_a_week_ending_friday_cut_short(make):
     grains = _cube(make({"date": days, "orders": [1] * len(days)})).view([], ["orders"])["grains"]
     assert grains["day"]["dates"] == [str(day) for day in days]
     assert grains["week"]["whole"] == [True] * 4
+    five_day = _cube(make({"date": weekdays, "orders": [1] * len(weekdays)}))
+    assert five_day.periods == [(day, day) for day in weekdays]  # no Saturday
 
 
 @pytest.mark.parametrize(
