@@ -1,6 +1,6 @@
 # cuttingboard
 
-cuttingboard draws time series dashboards in [marimo](https://marimo.io). You give it a long table of dates, dimensions and measures. The reader of the notebook can then re-cut the charts without writing code: pick the breakouts for lines, rows and columns, switch between day, week and month, smooth, focus, or narrow the date range.
+cuttingboard draws time series dashboards in [marimo](https://marimo.io). You give it a long table of dates, dimensions and measures. The reader of the notebook can then re-cut the charts without writing code: pick the breakouts for lines, rows and columns, switch between day, week and month, smooth, focus, filter, or narrow the date range.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.png">
@@ -102,7 +102,7 @@ ratios = mo.ui.anywidget(
 ratios
 ```
 
-A formula may use `+ - * /`, a leading minus, brackets, numbers and column names. Anything else is refused. It is read as text and never run as code. Put backticks around a column name that is not a plain word, as in ``"`orders.count` / sessions"``. A name that holds a backtick cannot be used.
+A formula may use `+ - * /`, a leading minus, brackets, numbers and column names. Anything else is refused. It is read as text and never run as code. A plain word is letters, digits and underscores, does not start with a digit, and is not a Python keyword such as `class`. Put backticks around any other column name, as in ``"`orders.count` / sessions"``. A name that holds a backtick cannot be used.
 
 Smoothing a ratio smooths its parts, then divides them.
 
@@ -185,9 +185,9 @@ filtered
 
 - Filters on several breakouts are combined with "and".
 - Values are compared as the text the charts show, so `False` is `"False"` and a store ID `12` is `"12"`.
-- A missing value is the value `(missing)`, which the call also takes as `None` inside a list. So excluding `US` keeps the rows with no market.
+- A missing value is the value `(missing)`, which the call also takes as `None` or NaN inside a list. So excluding `US` keeps the rows with no market.
 - An empty list or a bare `None`, as from a multiselect or dropdown with nothing picked, is no filter.
-- A value that is not in the table stays in the setting and matches no rows. The call warns when the filter on a breakout keeps none of its values.
+- A value that is not in the table stays in the setting and matches no rows. The call warns when the filter on a breakout keeps none of its values. Assigning later, as in `filtered.filters = {"market": ["FR"]}`, gives no warning for a value the table lacks.
 
 The reader sets filters with the Filters button in the settings card. Each filter in force is shown under the card, and a click on it removes it. A `focus` value that is filtered out has no effect until it is back.
 

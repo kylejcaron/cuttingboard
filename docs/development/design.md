@@ -125,6 +125,16 @@ with "and".
 - Assigned later, it takes the form that reads back: lists of text. Empty lists are dropped there
   too.
 
+**On the screen.** What is drawn follows the values that have sums, so a filtered-out value has no
+line, no chip under Focus and no empty chart. A focus on it has no effect until it is back, and is
+kept. The filters in force have a line of their own, as chips that remove them: in the title, a
+title written by the author would hide them. With no matching row, the charts, legend and slider give
+way to "No rows match these filters."
+
+Text and number conditions, such as "contains" or "over 100", are left out on purpose: the table
+holds only sums, so the rows they would test are gone. Such a condition goes in the table as a
+yes/no column.
+
 **A value that is not in the table** stays in the setting and matches no rows. Raising would stop a
 daily notebook on the day an excluded test campaign has no rows. Dropping it would show every market
 under a filter for one. The call warns only when the filter on a breakout keeps none of its values,
@@ -224,8 +234,8 @@ message. The constructor calls it and raises `ValueError`. Assigning a trait lat
 same function and raises `traitlets.TraitError`, leaving the old value. Rules: known names; at most
 two breakouts, each in one slot; several measures need `"measures"` on rows or columns; focus values
 belong to the colouring breakout; log scale and include zero exclude each other; the date range
-overlaps the periods drawn at the table's own grain; `filters` names breakouts, and a dict under a
-name has the one key `exclude`.
+overlaps the periods drawn at the table's own grain; `filters` names breakouts, and holds under each
+a list of text, or a dict whose one key `exclude` holds such a list.
 
 Two settings can stop fitting when the table is filtered or refreshed above the widget, which is
 ordinary in marimo. For these the constructor warns and falls back instead of raising: a grain the
