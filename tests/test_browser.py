@@ -137,3 +137,70 @@ def test_the_menu_follows_a_switch_to_the_dark_theme(page):
         })"""
     )
     assert menu == body
+
+
+def test_a_readers_split_reaches_python(page):
+    printed = page.get_by_text("path=[")
+    cards = page.locator(".cb-tree [id*='-card-']")
+
+    def card(name):
+        return cards.filter(has=page.get_by_text(name, exact=True).first)
+
+    expect(printed).to_contain_text("path=['platform']")
+    cards.first.get_by_label("Split by").select_option(label="Market")
+    expect(printed).to_contain_text("path=['market'] ")
+    expect(card("US")).to_be_visible()
+
+    menu = card("US").get_by_label("Split by")
+    menu.focus()
+    menu.select_option(label="Platform")
+    expect(printed).to_contain_text("path=['market', 'US', 'platform']")
+    # The redraw leaves keyboard focus on the menu of the same card.
+    expect(menu).to_be_focused()
+
+    kept = "path=['market', 'US', 'platform'] compare=previous dates=['2026-06-17', '2026-06-30']"
+    reason = page.get_by_role("status")
+    compare = page.get_by_label("Compared with")
+    compare.select_option(label="A year earlier")
+    expect(reason).to_contain_text("a year before")
+    expect(compare).to_have_value("previous")
+    expect(printed).to_contain_text(kept)
+
+    start = page.get_by_label("From", exact=True)
+    start.fill("2026-06-04")  # no room for as many days before it
+    expect(reason).to_contain_text("no window of the same length")
+    expect(start).to_have_value("2026-06-04")  # what was typed stays beside the reason
+    expect(printed).to_contain_text(kept)
+    # The next pick that is accepted puts the dates back to what Python holds.
+    menu.select_option(label="Nothing")
+    expect(printed).to_contain_text("path=['market', 'US'] ")
+    expect(start).to_have_value("2026-06-17")
+    expect(reason).to_be_hidden()
+    menu.select_option(label="Platform")
+    expect(printed).to_contain_text(kept)
+
+    start.fill("2026-06-24")
+    expect(printed).to_contain_text("dates=['2026-06-24', '2026-06-30']")
+    expect(reason).to_be_hidden()
+
+    # A pick that Python cuts back to what it already has still shows what was kept.
+    end = page.get_by_label("To", exact=True)
+    end.fill("2026-07-05")  # past the last day
+    expect(end).to_have_value("2026-06-30")
+    expect(page.locator(".cb-tree.cb-waiting")).to_have_count(0)
+
+    # Moving the range earlier, From first: the pair in between is refused and To completes it.
+    start.fill("2026-06-10")
+    expect(reason).to_contain_text("no window of the same length")
+    end.fill("2026-06-14")
+    expect(printed).to_contain_text("dates=['2026-06-10', '2026-06-14']")
+    expect(reason).to_be_hidden()
+
+    # Two picks made while Python is busy with a cell of the notebook are both applied.
+    metric = page.locator(".cb-controls select").first
+    metric.select_option(label="Double orders")
+    expect(printed).to_contain_text("metric=double_orders path=['platform']")
+    metric.select_option(label="Orders")
+    cards.first.get_by_label("Split by").select_option(label="Market")
+    expect(printed).to_contain_text("metric=orders path=['market'] ")
+    expect(page.locator(".cb-tree.cb-waiting")).to_have_count(0)

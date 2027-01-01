@@ -51,6 +51,7 @@ _KINDS: Final[dict[type, str]] = {
 _WORDS: Final = {
     "metrics": "a column name or Metric, or a list of them",
     "breakouts": "a column name or a list of them",
+    "drivers": "a dict of metrics to a name or a list of names",
     "labels": "a dict of names to display names",
     "date_range": "[] or a start and end date",
     "vlines": "a date, a list of dates, or a dict of dates to labels",
@@ -61,6 +62,9 @@ _ARGUMENTS: Final[dict[str, Any]] = {
     "metrics": traitlets.List(traitlets.Union([traitlets.Unicode(), traitlets.Instance(Metric)])),
     "time": traitlets.Unicode(),
     "breakouts": traitlets.List(traitlets.Unicode()),
+    "drivers": traitlets.Dict(
+        key_trait=traitlets.Unicode(), value_trait=traitlets.List(traitlets.Unicode())
+    ),
     "labels": traitlets.Dict(key_trait=traitlets.Unicode(), value_trait=traitlets.Unicode()),
 }
 # the arguments for which None asks for the default
@@ -237,25 +241,41 @@ def _metric_list(metrics: Sequence[str | Metric]) -> list[Metric]:
     return listed
 
 
+def _summed(data: Any, arguments: Mapping[str, Any]) -> tuple[list[Metric], Cube, list[str]]:
+    """Sum the table for the metrics asked for, and list the columns they read."""
+    metrics = _metric_list(arguments["metrics"])
+    components = list(dict.fromkeys(c for metric in metrics for c in metric.components))
+    time, breakouts = arguments["time"], arguments["breakouts"]
+    cube = Cube(data, time=time, breakouts=breakouts, components=components)
+    columns = nw.from_native(data, eager_only=True).columns
+    names = dict.fromkeys([*(metric.name for metric in metrics), *columns])
+    unknown = [name for name in arguments["labels"] if name not in names]
+    if unknown:
+        raise ValueError(f"labels names {_options(unknown)}; it may name {_options(list(names))}")
+    return metrics, cube, components
+
+
+def _label(name: str, labels: Mapping[str, str]) -> str:
+    """Return the label in `labels`, or else the name with its first letter capitalised."""
+    if name in labels:
+        return labels[name]
+    spaced = name.replace("_", " ")
+    return spaced[:1].upper() + spaced[1:]
+
+
 def _build_spec(
     cube: Cube,
     metrics: list[Metric],
     components: list[str],
     labels: Mapping[str, str],
 ) -> dict[str, Any]:
-    def label(name: str) -> str:
-        if name in labels:
-            return labels[name]
-        spaced = name.replace("_", " ")
-        return spaced[:1].upper() + spaced[1:]
-
     declared = {metric.name for metric in metrics}
     parts = [Metric(name) for name in components if name not in declared]
     return {
         "measures": [
             {
                 "name": metric.name,
-                "label": label(metric.name),
+                "label": _label(metric.name, labels),
                 "formula": metric.formula or metric.name,
                 "tree": metric.tree,
                 "components": metric.components,
@@ -265,7 +285,7 @@ def _build_spec(
             for metric in [*metrics, *parts]
         ],
         "breakouts": [
-            {"name": name, "label": label(name), "values": values}
+            {"name": name, "label": _label(name, labels), "values": values}
             for name, values in cube.breakouts.items()
         ],
         "grains": {grain: list(_WINDOWS[grain]) for grain in cube.grains},
@@ -284,6 +304,23 @@ def _needed(spec: dict, settings: Mapping[str, Any]) -> tuple[list[str], list[st
         for column in measure["components"]
     )
     return by, list(columns)
+
+
+def _typed(widget: traitlets.HasTraits, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Check the type of each argument of a widget, and turn NumPy scalars into Python ones."""
+    traits: dict[str, Any] = widget.class_traits() | _ARGUMENTS
+    typed = {}
+    for name, value in arguments.items():
+        if value is None and name in _OPTIONAL:
+            typed[name] = None
+            continue
+        plain = value.item() if getattr(value, "shape", None) == () else value
+        try:
+            typed[name] = traits[name].validate(widget, plain)
+        except traitlets.TraitError:
+            kind = _WORDS.get(name) or _KINDS[type(traits[name])]
+            raise ValueError(f"{name} must be {kind}; got {value!r}") from None
+    return typed
 
 
 class CuttingBoard(anywidget.AnyWidget):
@@ -435,7 +472,8 @@ class CuttingBoard(anywidget.AnyWidget):
         dates = _listed(date_range)
         if isinstance(dates, list):
             dates = [_day(day) for day in dates]
-        settings = self._typed(
+        settings = _typed(
+            self,
             {
                 "metrics": _listed(metrics),
                 "time": time,
@@ -461,20 +499,11 @@ class CuttingBoard(anywidget.AnyWidget):
                 "title": title,
                 "subtitle": subtitle,
                 "show_settings": show_settings,
-            }
+            },
         )
-        metrics = _metric_list(settings.pop("metrics"))
-        time, breakouts, labels = (settings.pop(name) for name in ("time", "breakouts", "labels"))
-        components = list(dict.fromkeys(c for metric in metrics for c in metric.components))
-        cube = Cube(data, time=time, breakouts=breakouts, components=components)
-        columns_of_data = nw.from_native(data, eager_only=True).columns
-        names = dict.fromkeys([*(metric.name for metric in metrics), *columns_of_data])
-        unknown = [name for name in labels if name not in names]
-        if unknown:
-            raise ValueError(
-                f"labels names {_options(unknown)}; it may name {_options(list(names))}"
-            )
-        spec = _build_spec(cube, metrics, components, labels)
+        metrics, cube, components = _summed(data, settings)
+        spec = _build_spec(cube, metrics, components, settings["labels"])
+        settings = {name: value for name, value in settings.items() if name not in _ARGUMENTS}
 
         if settings["grain"] is None:
             settings["grain"] = cube.grains[0]
@@ -511,22 +540,6 @@ class CuttingBoard(anywidget.AnyWidget):
 
         self._cube = cube
         super().__init__(_spec=spec, _data=cube.view(*_needed(spec, settings)), **settings)
-
-    def _typed(self, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Check the type of each argument, and turn NumPy scalars into Python ones."""
-        traits: dict[str, Any] = self.class_traits() | _ARGUMENTS
-        typed = {}
-        for name, value in arguments.items():
-            if value is None and name in _OPTIONAL:
-                typed[name] = None
-                continue
-            plain = value.item() if getattr(value, "shape", None) == () else value
-            try:
-                typed[name] = traits[name].validate(self, plain)
-            except traitlets.TraitError:
-                kind = _WORDS.get(name) or _KINDS[type(traits[name])]
-                raise ValueError(f"{name} must be {kind}; got {value!r}") from None
-        return typed
 
     @traitlets.validate(*_CHECKED)
     def _validate_setting(self, proposal: Any) -> Any:

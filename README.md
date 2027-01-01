@@ -1,6 +1,6 @@
 # cuttingboard
 
-cuttingboard draws time series dashboards in [marimo](https://marimo.io). You give it a long table of dates, dimensions and measures. The reader of the notebook can then re-cut the charts without writing code: pick the breakouts for lines, rows and columns, switch between day, week and month, smooth, focus, or narrow the date range.
+cuttingboard draws time series dashboards in [marimo](https://marimo.io). You give it a long table of dates, dimensions and measures. The reader of the notebook can then re-cut the charts without writing code: pick the breakouts for lines, rows and columns, switch between day, week and month, smooth, focus, or narrow the date range. A [metric tree](#why-did-it-move) shows which drivers and groups moved a metric.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.png">
@@ -19,7 +19,7 @@ uv add marimo polars
 uv run marimo edit notebook.py
 ```
 
-To see a longer demo, run this from the root of the checkout:
+To see a longer demo, which ends with a metric tree, run this from the root of the checkout:
 
 ```sh
 uvx marimo run --sandbox examples/demo.py
@@ -181,6 +181,146 @@ Labels are optional: `vlines="2026-06-15"` and `hlines={"conversion_rate": 0.05}
 - **A horizontal line** is on the charts of its measure, and the y axis stretches to show it. It is not drawn on a share of the total, or at zero or less on a log scale.
 - **Weeks and months:** a vertical line stands at its own date, but a point stands at the start of its week or month. So a fall can seem to start before the line.
 - **Sums:** a horizontal line on a sum such as orders keeps its value at every grain and breakout. Say in the label what it is for, as in "Daily target".
+
+## Why did it move?
+
+A metric tree compares a window of dates with an earlier one. It splits the change among the drivers you name and the values of a breakout. This cell uses the same `cube`:
+
+```python
+from cuttingboard import MetricTree
+
+metrics = ["orders", Metric("conversion_rate", formula="orders / sessions", format="percent")]
+drivers = {"orders": ["sessions", "conversion_rate"]}
+
+tree = mo.ui.anywidget(MetricTree(cube, metrics=metrics, drivers=drivers))
+tree
+```
+
+You get a card for orders and one for each driver, for 15 to 28 June against 1 to 14 June. The title reads "Orders did not change", and the drivers show what that hides: sessions rose 13.1% and added 194 orders, while conversion rate fell 11.6% and took 194 away.
+
+The reader picks the metric, the comparison and the dates above the tree, and splits a card with its "Split by" menu. A pick that cannot be drawn changes nothing and says why. If you have finished series and no table, use `DriverTree` from [coeftable](https://github.com/kylejcaron/coeftable); `MetricTree` works from a table.
+
+The [demo](#install-from-a-checkout) ends with a tree on a larger table, where one group explains a fall:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tree-dark.png">
+  <img alt="A metric tree from the demo. Revenue fell 6.8%. Under it, conversion rate took $308.3k away, while sessions added $88.1k and value per conversion $5.9k. Under conversion rate, ios accounts for -0.34 points, web +0.01 and android 0.00." src="docs/images/tree-light.png">
+</picture>
+
+### Read a card
+
+A card shows the metric's name, its change and earlier value, its value now and a small chart from the start of the earlier window to the end of the later one. A daily chart longer than 60 days is drawn in seven-day sums. A ratio is always worked out from the sums of its rows.
+
+The number on a line is how much of the change of the card above it accounts for, in that card's units: dollars of revenue, orders, or points of a percentage. It is not the change of the card below it. The numbers under a card add up to that card's change. There is more than one way to share a change out, and the tree uses these:
+
+- Drivers that multiply or divide: the log-mean split, by how far the logarithm of each driver moved.
+- Groups of a ratio: each group's change in rate and in share of the total, at their averages over the two windows.
+
+Elsewhere on a card:
+
+- Cards you did not follow are gray.
+- The change is left out when the earlier value is zero, below zero or missing. A value that cannot be worked out shows as `–`.
+- When drivers multiply, every value must be above zero in both windows. Otherwise the cards have values, and their lines have no numbers.
+- A group of a ratio counts both its own rate and its share of the total. A group with a low rate can pull the ratio down just by growing.
+
+### Drivers
+
+`drivers` is `{metric: [names]}`. A name is a metric, or a column that a formula uses. The drivers of a metric must combine to it in one of two ways:
+
+- **Arithmetic:** adding or subtracting them, or multiplying or dividing them, gives the metric, as sessions × conversion rate gives orders.
+- **Parts of a total:** the metric and every driver can be added up across groups, such as `new_revenue` and `returning_revenue` under `revenue`. What they miss is drawn as "Unattributed", unless it is zero. A part with no rows in a window counts as 0. Give a part that lowers the total as a formula: `Metric("refund_cost", formula="-refunds")`.
+
+Anything else is refused when the tree is built, with the drivers named. This is decided from the formulas, never from the data. Write a ratio as one division: `(a - c) / b` is recognised as a ratio, and `a / b - c / b` is not.
+
+### Follow a path
+
+`path` names a split and the card to follow, in turn. This one splits orders by its drivers, follows conversion rate, splits it by platform and follows iOS:
+
+```python
+followed = mo.ui.anywidget(
+    MetricTree(
+        cube,
+        metrics=metrics,
+        drivers=drivers,
+        path=["drivers", "conversion_rate", "platform", "ios"],
+    )
+)
+followed
+```
+
+Tip: split by groups first and end with drivers, as in `["platform", "ios", "drivers"]`, and every number on a line stays in the top metric's unit.
+
+A path may end after a split or after a card. `"drivers"` works at any step, for the metric reached there, and each breakout splits once. Only a metric that adds up across groups, or is a ratio, can be split by a breakout.
+
+A breakout draws the five values whose numbers are largest, up or down, and any value named in the path. The rest are one card, "Other (N)", where N counts them. A wide tree scrolls sideways.
+
+### Put it in a report or a chat reply
+
+`to_html()` returns the tree as it stands, as HTML with no menus, scripts or outside files:
+
+```python
+report = MetricTree(
+    cube, metrics=metrics, drivers=drivers, path=["drivers", "conversion_rate", "platform"]
+)
+mo.Html(report.to_html())
+```
+
+It uses the light or dark colours that the page asks for with CSS `color-scheme`, and light ones if the page does not ask. In an exported notebook the menus of a live tree do nothing, so use `to_html()` there.
+
+### Give the numbers to an agent
+
+```python
+report.contributions
+```
+
+You get one dict for each card drawn, top first. The second one here, rounded:
+
+```python
+{"path": ["drivers", "sessions"], "label": "Sessions", "before": 29820, "after": 33740,
+ "change": 3920, "contribution": 193.7, "format": "number", "unit": "number"}
+```
+
+`format` says how to write the card's own values, and `unit` how to write its contribution: it is the format of the card above, and `None` for the top card. `path` leads to the card, so you can assign it to `tree.path`. It is `None` for the "Other" card and "Unattributed". A value or number that cannot be worked out is `None`.
+
+Take the dates of a sentence from `windows`, not from the table:
+
+```python
+report.windows
+```
+
+Here it is `{"before": ["2026-06-01", "2026-06-14"], "after": ["2026-06-15", "2026-06-28"]}`.
+
+### Tree settings
+
+`data`, `metrics`, `time`, `breakouts` and `labels` mean [what they do for `CuttingBoard`](#what-the-table-must-look-like). A metric tree also refuses a breakout named `drivers`, a table with fewer than two periods, and infinite values in a column its metrics read: replace them with empty values. Each setting below is an argument and an attribute of the same name.
+
+| Setting | Default | Values |
+|---|---|---|
+| `metric` | the first metric | The metric at the top. |
+| `path` | `["drivers"]`, else the first breakout that can split the metric | See [Follow a path](#follow-a-path). |
+| `date_range` | the last 28 days, the last 4 dates of a weekly table, the last 3 months (or quarters) of a monthly (or quarterly) one, or half the table if that is shorter | A start and end date, both included. `[]` is the default. |
+| `compare` | `"previous"` | `"previous"` or `"year"`. |
+| `title` | `""` (written for you) | Text. |
+| `subtitle` | `""` (the two windows) | Text. |
+
+The two windows:
+
+- `"previous"` is the same number of days just before. A range of whole months is compared with the whole months before it, June with May, if the table holds them. The subtitle says so when their lengths differ.
+- `"year"` is 364 days earlier, so weekdays line up. Whole months are compared with the same months a year earlier.
+- A range that runs past the last day of a daily table ends on that day.
+- A weekly or monthly table uses its own weeks or months, whole. In a table with a date every few months, such as a quarterly one, each date stands for all of those months: the months that end with its month if every date is in the second half of a month, else the months that start with it. `"year"` needs the earlier window to be as many whole weeks or months of the table as the later one: a table dated every three weeks or every five years has none.
+
+A bad setting raises `ValueError`, and a bad assignment `traitlets.TraitError`, as [for the dashboard](#settings). The call warns and falls back in two cases: a `date_range` outside the table, or with no room for the window before it, becomes the default; `compare="year"` without matching dates a year earlier becomes `"previous"`.
+
+### Before you trust it
+
+- **It is arithmetic, not cause.** The tree says where a change is, not why it happened.
+- **End the range on a complete day.** A half-loaded day reads as a fall.
+- **Missing days or weeks make a window lower.** Look for gaps in the small charts.
+- **Months differ in length.** A month of 31 days against one of 30 moves a sum by itself.
+- **Unique counts and levels cannot be summed**, as in [Limits](#limits).
+- **Other tools may split a change slightly differently.** There is more than one fair way to share it out.
+- **Speed:** on a table of 1.1 million rows, on one laptop, building took about half a second and a pick about 0.05 s.
 
 ## Read the settings in another cell
 

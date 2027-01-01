@@ -33,7 +33,7 @@ def _():
         )
     )
     board  # noqa: B018  (the cell shows the widget)
-    return board, mo
+    return board, mo, table
 
 
 @app.cell
@@ -47,6 +47,35 @@ def _(board, mo):
         f"focus={board.focus} "
         f"series={len(_finest)} orders={sum(sum(_line['values']['orders']) for _line in _finest)}"
     )
+    return
+
+
+@app.cell
+def _(mo, table):
+    from cuttingboard import Metric, MetricTree
+
+    tree = mo.ui.anywidget(
+        MetricTree(table, metrics=["orders", Metric("double_orders", formula="2 * orders")])
+    )
+    tree  # noqa: B018
+    return (tree,)
+
+
+@app.cell
+def _(mo, tree):
+    mo.plain_text(
+        f"metric={tree.metric} path={tree.path} compare={tree.compare} dates={tree.date_range}"
+    )
+    return
+
+
+@app.cell
+def _(tree):
+    import time
+
+    # Keeps Python busy after a pick of the second metric, as a notebook's own cells would.
+    if tree.metric == "double_orders":
+        time.sleep(0.5)
     return
 
 
