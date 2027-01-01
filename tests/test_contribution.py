@@ -115,6 +115,29 @@ WEEKDAYS = _daily(date(2026, 1, 1), date(2026, 7, 3), weekdays_only=True)
             "year",
             (("2025-04-01", "2025-06-30"), ("2026-04-01", "2026-06-30")),
         ),
+        (
+            _monthly(2025, 18),
+            "month",
+            ("2026-05-10", "2026-06-10"),
+            "previous",
+            (("2026-03-01", "2026-04-30"), ("2026-05-01", "2026-06-30")),
+        ),
+        # The default range is a number of days, even where it is a whole month.
+        (
+            _daily(date(2026, 1, 4), date(2026, 2, 28)),
+            "day",
+            None,
+            "previous",
+            (("2026-01-04", "2026-01-31"), ("2026-02-01", "2026-02-28")),
+        ),
+        # The days missing before the table are a weekend, which it has no rows on anyway.
+        (
+            _daily(date(2026, 8, 3), date(2026, 9, 30), weekdays_only=True),
+            "day",
+            ("2026-09-01", "2026-09-30"),
+            "previous",
+            (("2026-08-01", "2026-08-31"), ("2026-09-01", "2026-09-30")),
+        ),
     ],
 )
 def test_windows(periods, grain, span, compare, expected):
@@ -123,6 +146,7 @@ def test_windows(periods, grain, span, compare, expected):
 
 
 TEN = [f"c{i}" for i in range(10)]
+PROFIT = "revenue - c0 - c1 - c2 - c3 - c4"
 
 
 @pytest.mark.parametrize(
@@ -160,6 +184,8 @@ def test_a_split_is_chosen_from_the_formulas(formula, expected):
         ("revenue", ["sessions", "orders / sessions"], None),
         ("revenue", TEN, ("parts", (1,) * 10)),
         (" - ".join(TEN), TEN, ("add", (1, *[-1] * 9))),
+        # Rarely above zero at a draw: the profit and its margin multiply whatever their sign.
+        (PROFIT, ["revenue", f"({PROFIT}) / revenue"], ("multiply", (1, 1))),
     ],
 )
 def test_drivers_are_matched_to_their_parent(parent, drivers, expected):
@@ -196,60 +222,88 @@ def _groups(formula, *groups):
 
 
 @pytest.mark.parametrize(
-    ("found", "expected"),
+    ("split", "inputs", "expected"),
     [
         pytest.param(
-            _drivers("add", (1, -1), (60, 50), (100, 110), (40, 60)),
+            _drivers,
+            ("add", (1, -1), (60, 50), (100, 110), (40, 60)),
             [10, -20],
             id="add, one subtracted",
         ),
         pytest.param(
-            _drivers("multiply", (1, 1), (100, 400), (10, 20), (10, 20)),
+            _drivers,
+            ("multiply", (1, 1), (100, 400), (10, 20), (10, 20)),
             [150, 150],
             id="multiply",
         ),
         pytest.param(
-            _drivers("multiply", (1, 1), (100, 100), (10, 20), (10, 5)),
+            _drivers,
+            ("multiply", (1, 1), (100, 100), (10, 20), (10, 5)),
             [69.3147, -69.3147],
             id="multiply, parent unchanged",
         ),
-        pytest.param(_groups("a", _sums(a=(10, 14)), _sums(a=(5, 3))), [4, -2], id="sum"),
         pytest.param(
-            _groups(
-                "orders / sessions",
-                _ratio((10, 100), (15, 150)),
-                _ratio((20, 100), (10, 50)),
-            ),
+            _drivers,
+            ("multiply", (1, 1), (0.3, 0.1 + 0.2), (10, 20), (10, 5)),
+            [0.207944, -0.207944],
+            id="multiply, parent unchanged but for rounding",
+        ),
+        pytest.param(_groups, ("a", _sums(a=(10, 14)), _sums(a=(5, 3))), [4, -2], id="sum"),
+        pytest.param(
+            _groups,
+            ("orders / sessions", _ratio((10, 100), (15, 150)), _ratio((20, 100), (10, 50))),
             [-0.009375, -0.015625],
             id="ratio, only shares move",
         ),
         pytest.param(
-            _groups("orders / sessions", _ratio((5, 100), (5, 100)), _ratio(None, (10, 100))),
+            _groups,
+            ("orders / sessions", _ratio((5, 100), (5, 100)), _ratio(None, (10, 100))),
             [0.00625, 0.01875],
             id="ratio, one group new",
         ),
         pytest.param(
-            _groups("orders / sessions", _ratio((5, 100), (4, 110)), _ratio((3, 0), (7, 0))),
+            _groups,
+            ("orders / sessions", _ratio((5, 100), (4, 110)), _ratio((3, 0), (7, 0))),
             [-0.0136364, 0.0336364],
             id="ratio, orders without sessions",
         ),
     ],
 )
-def test_contributions_add_up_to_the_change(found, expected):
-    result, (before, after) = found
+def test_contributions_add_up_to_the_change(split, inputs, expected):
+    result, (before, after) = split(*inputs)
     assert result == pytest.approx(expected, rel=1e-5)
     assert math.fsum(result) == pytest.approx(after - before)
 
 
 @pytest.mark.parametrize(
-    ("kind", "parent", "drivers"),
+    ("split", "inputs", "expected"),
     [
-        pytest.param("multiply", (100, 200), [(0, 20), (10, 10)], id="a driver that was zero"),
-        pytest.param("add", (None, 50), [(100, 110), (40, 60)], id="a parent that is a gap"),
+        pytest.param(
+            _drivers,
+            ("multiply", (1, 1), (100, 200), (0, 20), (10, 10)),
+            [None, None],
+            id="a driver that was zero",
+        ),
+        pytest.param(
+            _drivers,
+            ("add", (1, 1), (None, 50), (100, 110), (40, 60)),
+            [None, None],
+            id="a parent that is a gap",
+        ),
+        pytest.param(
+            _groups,
+            (
+                "revenue / orders * orders",
+                _sums(revenue=(10, 14), orders=(2, 2)),
+                _sums(revenue=(5, 7), orders=(None, None)),
+            ),
+            [4, None],
+            id="a group with nothing to divide by",
+        ),
     ],
 )
-def test_contributions_that_cannot_be_worked_out(kind, parent, drivers):
-    assert driver_contributions(kind, (1, 1), parent, drivers) == [None, None]
+def test_contributions_that_cannot_be_worked_out(split, inputs, expected):
+    assert split(*inputs)[0] == expected
 
 
 def test_numbers_read_as_in_the_browser():

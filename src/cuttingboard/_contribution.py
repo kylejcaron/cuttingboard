@@ -22,8 +22,6 @@ _APPLY: Final[dict[str, Callable[[float, float], float]]] = {
     "*": operator.mul,
     "/": operator.truediv,
 }
-# Draws in a row without a positive one after which drivers are taken not to multiply.
-_DRAWS: Final = 200
 _UNITS: Final = ((1, ""), (1e3, "k"), (1e6, "M"), (1e9, "B"), (1e12, "T"))
 # Room for every digit of any float, which the default context does not have.
 _DIGITS: Final = Context(prec=400)
@@ -84,7 +82,8 @@ def windows(
         ``"day"``, ``"week"`` or ``"month"``: what those periods are.
     span
         The first and last day to explain. None takes the last 28 days, 4 weeks or
-        3 months, or half the table if that is shorter.
+        3 months, or half the table if that is shorter. In a daily table only a span
+        given here is compared by whole months.
     compare
         ``"previous"`` or ``"year"``.
 
@@ -92,16 +91,20 @@ def windows(
     -------
     tuple or None
         ``(before, after)``. None if `before` would start before the table does, or if
-        `span` overlaps no period of a weekly or monthly table.
+        `span` overlaps no period of a weekly or monthly table. In a daily table the
+        days before it starts do not count if they fall on weekdays it has no rows on.
     """
     first = periods[0][0]
     if grain == "day":
+        whole_months = False
         if span is None:
             last = periods[-1][1]
             days = min(28, ((last - first).days + 1) // 2)
             span = (last - timedelta(days - 1), last)
+        else:
+            whole_months = span[0] == _month(span[0])[0] and span[1] == _month(span[1])[1]
         start, end = span
-        if start == _month(start)[0] and end == _month(end)[1]:
+        if whole_months:
             months = 12 if compare == "year" else _months_apart(start, end) + 1
             before = _months_earlier(span, months)
         else:
@@ -125,7 +128,16 @@ def windows(
             before = (span[0] - timedelta(364), span[1] - timedelta(364))
         else:
             before = _months_earlier(span, 12)
-    return (before, span) if before[0] >= first else None
+    fits = before[0] >= first or (grain == "day" and _no_rows_missing(periods, before))
+    return (before, span) if fits else None
+
+
+def _no_rows_missing(periods: list[Span], span: Span) -> bool:
+    """Check that a daily table would have no row on the days of `span` before it starts."""
+    used = {day.weekday() for day, _ in periods}
+    # Seven days hold every weekday, so no more of them need a look.
+    missing = min((min(periods[0][0], span[1] + timedelta(1)) - span[0]).days, 7)
+    return all((span[0] + timedelta(i)).weekday() not in used for i in range(missing))
 
 
 def _columns(*trees: Tree) -> list[str]:
@@ -220,30 +232,33 @@ def _signs(parent: Tree, drivers: Sequence[Tree], multiply: bool) -> tuple[int, 
     """Find the 1 or -1 of each driver that makes them add, or multiply, to the parent."""
 
     def usable() -> Iterator[list[float]]:
-        """Draw the drivers' values and then the parent's, as logarithms to multiply."""
-        misses = 0
-        for values in _draws(_columns(parent, *drivers)):
+        """Draw the drivers' values and then the parent's, without gaps, or zeros to multiply."""
+        # Only a formula that is a gap or zero whatever its columns hold uses up the spare draws.
+        for values in itertools.islice(_draws(_columns(parent, *drivers)), 2 * len(drivers) + 4):
             row = [work_out(tree, values) for tree in (*drivers, parent)]
-            numbers = [x for x in row if x is not None and (x > 0 or not multiply)]
+            numbers = [x for x in row if x is not None and (x != 0 or not multiply)]
             if len(numbers) == len(row):
-                misses = 0
-                yield [math.log(x) for x in numbers] if multiply else numbers
-            else:
-                misses += 1
-                if misses == _DRAWS:
-                    return
+                yield numbers
+
+    def terms(row: list[float]) -> list[float]:
+        """Give what adds up: the values, or to multiply the logarithms of their sizes."""
+        return [math.log(abs(x)) for x in row] if multiply else row
 
     sets = usable()
-    rows = list(itertools.islice(sets, len(drivers)))
+    rows = [terms(row) for row in itertools.islice(sets, len(drivers))]
     solution = _solve(rows) if len(rows) == len(drivers) else None
     if solution is None or not all(_close(abs(x), 1) for x in solution):
         return None
     signs = tuple(1 if x > 0 else -1 for x in solution)
     checks = list(itertools.islice(sets, 2))
-    agree = len(checks) == 2 and all(
-        _close(math.fsum(map(operator.mul, signs, row[:-1])), row[-1]) for row in checks
-    )
-    return signs if agree else None
+    for row in checks:
+        *parts, whole = terms(row)
+        if not _close(math.fsum(map(operator.mul, signs, parts)), whole):
+            return None
+        # Sizes alone do not tell a product from its negative.
+        if multiply and math.prod(math.copysign(1, x) for x in row) < 0:
+            return None
+    return signs if len(checks) == 2 else None
 
 
 def driver_kind(
@@ -310,8 +325,11 @@ def driver_contributions(
     if len(logs) != len(numbers):
         return [None] * len(drivers)
     log_before, log_after, *logs = logs
-    apart = log_after - log_before
-    scale = (after - before) / apart if apart else before
+    # The ratio of the differences is all rounding error when the parent barely moves.
+    if math.isclose(before, after, rel_tol=1e-9):
+        scale = (before + after) / 2
+    else:
+        scale = (after - before) / (log_after - log_before)
     return [
         sign * scale * (new - old)
         for sign, old, new in zip(signs, logs[::2], logs[1::2], strict=True)
@@ -336,7 +354,8 @@ def group_contributions(
     -------
     list
         One contribution per group, in the metric's units. All None if the metric is a
-        gap before or after.
+        gap before or after. None for a group of a sum that has no result of its own,
+        as when its formula divides by a column the group has nothing of.
     """
     before, after = (work_out(tree, values) for values in total)
     if before is None or after is None:
@@ -345,12 +364,15 @@ def group_contributions(
         [{column: value or 0 for column, value in side.items()} for side in group]
         for group in groups
     ]
+    found: list[float | None] = []
     if group_kind(tree) == "sum":
-        return [_number(tree, new) - _number(tree, old) for old, new in filled]
+        for group in filled:
+            old, new = (work_out(tree, values) for values in group)
+            found.append(None if old is None or new is None else new - old)
+        return found
     top, bottom = _fraction(tree)
     over = [_number(bottom, values) for values in total]
     middle = (before + after) / 2
-    found: list[float | None] = []
     for group in filled:
         (n0, d0), (n1, d1) = (
             (_number(top, values) / whole, _number(bottom, values) / whole)
