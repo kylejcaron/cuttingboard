@@ -13,6 +13,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Kyle Caron", email = "kyle.j.caron@gmail.com" }]
 dependencies = [
     "anywidget>=0.9",
+    "coeftable>=0.16,<0.17",
     "narwhals>=2.24",
     "traitlets>=5.14",
 ]

@@ -237,25 +237,27 @@ def _metric_list(metrics: Sequence[str | Metric]) -> list[Metric]:
     return listed
 
 
+def _label(name: str, labels: Mapping[str, str]) -> str:
+    """Return the label in `labels`, or else the name with its first letter capitalised."""
+    if name in labels:
+        return labels[name]
+    spaced = name.replace("_", " ")
+    return spaced[:1].upper() + spaced[1:]
+
+
 def _build_spec(
     cube: Cube,
     metrics: list[Metric],
     components: list[str],
     labels: Mapping[str, str],
 ) -> dict[str, Any]:
-    def label(name: str) -> str:
-        if name in labels:
-            return labels[name]
-        spaced = name.replace("_", " ")
-        return spaced[:1].upper() + spaced[1:]
-
     declared = {metric.name for metric in metrics}
     parts = [Metric(name) for name in components if name not in declared]
     return {
         "measures": [
             {
                 "name": metric.name,
-                "label": label(metric.name),
+                "label": _label(metric.name, labels),
                 "formula": metric.formula or metric.name,
                 "tree": metric.tree,
                 "components": metric.components,
@@ -265,7 +267,7 @@ def _build_spec(
             for metric in [*metrics, *parts]
         ],
         "breakouts": [
-            {"name": name, "label": label(name), "values": values}
+            {"name": name, "label": _label(name, labels), "values": values}
             for name, values in cube.breakouts.items()
         ],
         "grains": {grain: list(_WINDOWS[grain]) for grain in cube.grains},

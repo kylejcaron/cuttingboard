@@ -440,3 +440,33 @@ def format_value(value: float | None, format: str) -> str:
         if float(text) < 1000:
             break
     return sign + money + text + suffix
+
+
+def format_contribution(value: float | None, format: str) -> str:
+    """Write a contribution to a change, with its sign, as the browser does.
+
+    Parameters
+    ----------
+    value
+        The contribution in the metric's units, or None for a gap.
+    format
+        ``"number"``, ``"percent"`` or ``"currency"``. A percent contribution is a
+        change in points, so a fraction of 0.0051 reads as ``"+0.51 pt"``.
+
+    Returns
+    -------
+    str
+        For example ``"+0.51 pt"``, ``"-$42.0k"`` or ``"+1.2k"``; a dash for a gap. Zero
+        has no sign.
+    """
+    if value is None:
+        return "–"
+    if abs(value) < 1e-12:  # what is left of a difference that is really zero
+        value = 0
+    if format == "percent":
+        text = _fixed(abs(value) * 100, 2) + " pt"
+    else:
+        text = format_value(abs(value), format)
+    if value == 0:
+        return text
+    return ("+" if value > 0 else "-") + text
