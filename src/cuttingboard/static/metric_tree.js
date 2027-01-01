@@ -41,8 +41,15 @@ function render({ model, el }) {
   // answer without a reason. Otherwise the fields show what Python holds.
   let edited = false;
   let waiting = null; // the timer of edited dates not yet sent
+  // Chrome forgets a half-typed number when a date field is written, even with what it holds.
+  const write = (field, name, value) => {
+    if (field[name] !== value) field[name] = value;
+  };
   const showDates = () => {
-    if (!edited) [from.value, to.value] = model.get("date_range");
+    if (edited) return;
+    const [first, last] = model.get("date_range");
+    write(from, "value", first);
+    write(to, "value", last);
   };
   const inOrder = () => Boolean(from.value && to.value && from.value <= to.value);
 
@@ -70,7 +77,7 @@ function render({ model, el }) {
     clearTimeout(patience);
     patience = setTimeout(() => {
       tree.classList.remove("cb-waiting");
-      edited = false;
+      if (waiting === null) edited = false;
       show();
       say(NO_ANSWER);
     }, PATIENCE);
@@ -85,7 +92,10 @@ function render({ model, el }) {
     metric.value = model.get("metric");
     metricField.hidden = view.metrics.length < 2;
     compare.value = model.get("compare");
-    [from.min, from.max] = [to.min, to.max] = view.dates;
+    for (const field of [from, to]) {
+      write(field, "min", view.dates[0]);
+      write(field, "max", view.dates[1]);
+    }
     showDates();
 
     const focused = el.getRootNode().activeElement;
