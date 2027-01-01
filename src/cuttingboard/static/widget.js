@@ -577,8 +577,10 @@ function placeLineLabels(marks, right) {
   });
 }
 
-function drawPanel(panel, { times, vlines, topRow, grain, width, height, left, showX, noName, toggleFocus }) {
-  const { measure, lines, domain, ticks, log, hlines } = panel;
+// The end labels of a panel and the right margin that fits the longest one. Worked out before drawing,
+// so that a grid can size its vertical line band from every panel.
+function endLabels(panel, { width, height, showX, noName }) {
+  const { measure, lines, domain, log } = panel;
   // A log chart needs room above its top tick for the word "log".
   const inset = log ? 22 : 8;
   const bottom = height - (showX ? 22 : 8);
@@ -594,20 +596,32 @@ function drawPanel(panel, { times, vlines, topRow, grain, width, height, left, s
   // The right margin fits the longest end label.
   const labelWidth = Math.max(0, ...ends.map((end) => end.text.length)) * 6.8 + 14;
   const right = panel.labels ? Math.min(Math.max(60, labelWidth), width * 0.45) : 14;
+  return { ends, right };
+}
+
+// Where the vertical line labels go for a plot with this right margin.
+function lineLabelMarks(vlines, { times, width, left, right }) {
+  const plotWidth = width - left - right;
+  const first = times[0];
+  const span = times.at(-1) - first || DAY_MS;
+  const xAt = (time) => left + ((time - first) / span) * plotWidth;
+  return placeLineLabels(
+    vlines.map(({ day, label }) => ({ x: xAt(Math.min(Date.parse(day), times.at(-1))), label })),
+    width,
+  );
+}
+
+function drawPanel(panel, { ends, right, marks, bandRows, times, topRow, grain, width, height, left, showX, toggleFocus }) {
+  const { measure, lines, domain, ticks, log, hlines } = panel;
+  // A log chart needs room above its top tick for the word "log".
+  const inset = log ? 22 : 8;
+  const bottom = height - (showX ? 22 : 8);
   const plotWidth = width - left - right;
   const first = times[0];
   const span = times.at(-1) - first || DAY_MS;
   const xAt = (time) => left + ((time - first) / span) * plotWidth;
   const x = (i) => xAt(times[i]);
-  // Vertical line labels sit in a band above the plot. Every row reserves the band so that rows sharing a scale line up; only the top row draws the text.
-  const marks = placeLineLabels(
-    vlines.map(({ day, label }) => ({
-      x: xAt(Math.min(Date.parse(day), times.at(-1))),
-      label,
-    })),
-    width,
-  );
-  const bandRows = Math.max(0, ...marks.map((mark) => (mark.row ?? -1) + 1));
+  // Every row reserves the band of vertical line labels, so rows sharing a scale line up. Only the top row draws the text.
   const top = bandRows ? inset + bandRows * 12 + 4 : inset;
   const y = yScale(domain, [top, bottom], log);
   const svg = s("svg", { width, height });
@@ -1380,17 +1394,26 @@ function render({ model, el }) {
       return slots.rows ? keyName(rowKey) : null;
     };
 
+    // Each panel's right margin depends on its own end labels, so the line band is sized by the panel that
+    // needs the most rows. Rows sharing a scale then have the same plot top.
+    const noName = !view.placed.length;
+    const margins = panels.map((panel, n) =>
+      endLabels(panel, { width, height, showX: n >= panels.length - columns, noName }),
+    );
+    const placements = margins.map(({ right }) => lineLabelMarks(view.vlines, { times, width, left, right }));
+    const bandRows = Math.max(0, ...placements.flatMap((marks) => marks.map((mark) => (mark.row ?? -1) + 1)));
     const cards = panels.flatMap((panel, n) => {
       const plot = drawPanel(panel, {
+        ...margins[n],
+        marks: placements[n],
+        bandRows,
         times,
-        vlines: view.vlines,
         topRow: n < columns,
         grain,
         width,
         height,
         left,
         showX: n >= panels.length - columns,
-        noName: !view.placed.length,
         toggleFocus,
       });
       drawn.push(plot);
