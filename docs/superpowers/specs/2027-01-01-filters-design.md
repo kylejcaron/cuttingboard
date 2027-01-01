@@ -55,8 +55,8 @@ board.filters
 
 - Several breakouts are combined with "and".
 - Values are compared as the text the charts show, so `False` is `"False"` and a store ID `12` is `"12"`.
-- A missing value is the value `(missing)`, which the call also takes as `None` or NaN; Cube's `values` take `null` for it. So excluding `US` keeps the rows with no market, as `notEquals` does.
-- An empty list, as from a multiselect with nothing picked, is no filter, and is dropped from what reads back.
+- A missing value is the value `(missing)`, which the call also takes as `None` or NaN inside a list; Cube's `values` take `null` for it. So excluding `US` keeps the rows with no market, as `notEquals` does.
+- An empty list or a bare `None`, as from a multiselect or dropdown with nothing picked, is no filter, and is dropped from what reads back.
 - Assigned later, it takes the form that reads back: lists of text.
 
 **What is refused:** a name that is no breakout; a dict with a key other than `exclude`; anything that is not a dict.
