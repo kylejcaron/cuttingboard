@@ -13,8 +13,11 @@ from typing import Any, Final
 
 import narwhals as nw
 
-_MISSING: Final = "(missing)"
+MISSING: Final = "(missing)"
 _BREAKOUT_TYPES: Final = (nw.String, nw.Categorical, nw.Enum, nw.Boolean)
+
+# {breakout: values to keep, or {"exclude": values to drop}}, with the values as text
+Filters = dict[str, list[str] | dict[str, list[str]]]
 
 
 def _week(day: date) -> tuple[date, date]:
@@ -188,7 +191,7 @@ class Cube:
             nw.new_series(
                 column,
                 [
-                    _MISSING if null else str(value)
+                    MISSING if null else str(value)
                     for value, null in zip(
                         frame[column].to_list(), frame[column].is_null().to_list(), strict=True
                     )
@@ -250,7 +253,9 @@ class Cube:
         if table[time].is_null().any():
             raise ValueError(f"column {time!r} has rows with no date")
 
-    def view(self, by: Sequence[str], columns: Sequence[str]) -> dict[str, Any]:
+    def view(
+        self, by: Sequence[str], columns: Sequence[str], filters: Filters | None = None
+    ) -> dict[str, Any]:
         """Sum the table to the given breakouts, at every grain.
 
         Parameters
@@ -259,17 +264,32 @@ class Cube:
             Breakouts to keep apart, in any order.
         columns
             Measure columns to send.
+        filters
+            The rows to sum: for each breakout named, those with one of the values
+            listed, or with none of the values under ``"exclude"``. None keeps every row.
 
         Returns
         -------
         dict
-            ``{by, columns, grains}``, where each grain holds the first and last day of
+            ``{by, columns, filters, grains}``, where each grain holds the first and last day of
             its periods as ``dates`` and ``ends``
             (both the table's own dates for a weekly table), ``whole`` for each period
             (False where the table stops short of it), and one
             series of values per combination of the `by` breakouts and their totals.
             None in a key means summed over that breakout; None as a value is a gap.
+            The periods are those of the whole table; with no row to keep, each grain
+            has no series.
         """
+        filters = filters or {}
+        frame = self._frame
+        for i, name in enumerate(self.breakouts):
+            if name in filters:
+                column, picked = nw.col(f"b{i}"), filters[name]
+                frame = frame.filter(
+                    ~column.is_in(picked["exclude"])
+                    if isinstance(picked, dict)
+                    else column.is_in(picked)
+                )
         names = [f"b{i}" for i, name in enumerate(self.breakouts) if name in by]
         indices = [self._components.index(column) for column in columns]
         sums = [f"{p}{j}" for p in "mn" for j in indices]
@@ -285,7 +305,7 @@ class Cube:
             position = {day: i for i, day in enumerate(dates)}
             series: dict[tuple[str | None, ...], list[list[float | None]]] = {}
             for subset in subsets:
-                summed = self._frame.group_by([grain, *subset]).agg(nw.col(*sums).sum())
+                summed = frame.group_by([grain, *subset]).agg(nw.col(*sums).sum())
                 lists = [
                     summed[name].to_list() if name in summed.columns else [None] * len(summed)
                     for name in (grain, *names, *sums)
@@ -310,4 +330,4 @@ class Cube:
                 ],
             }
         placed = [name for name in self.breakouts if name in by]
-        return {"by": placed, "columns": list(columns), "grains": grains}
+        return {"by": placed, "columns": list(columns), "filters": filters, "grains": grains}

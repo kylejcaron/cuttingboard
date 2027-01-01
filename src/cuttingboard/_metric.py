@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import math
+import re
 from dataclasses import dataclass
 from typing import Final
 
@@ -20,29 +21,46 @@ _OPERATORS: Final[dict[type[ast.operator], str]] = {
 
 
 def _convert(node: ast.expr, columns: list[str]) -> Tree:
-    """Turn one node of a parsed formula into a tree, collecting columns in order of use."""
+    """Turn one node of a parsed formula into a tree, collecting columns in order of use.
+
+    A text constant is a name that stood between backticks.
+    """
     match node:
         case ast.BinOp(left=left, op=op, right=right) if type(op) in _OPERATORS:
-            return [_OPERATORS[type(op)], _convert(left, columns), _convert(right, columns)]
+            return [
+                _OPERATORS[type(op)],
+                _convert(left, columns),
+                _convert(right, columns),
+            ]
         case ast.UnaryOp(op=ast.USub(), operand=operand):
             return ["-", 0, _convert(operand, columns)]
         case ast.Constant(value=bool()):
             raise ValueError
         case ast.Constant(value=(int() | float()) as value) if math.isfinite(value):
             return value
-        case ast.Name(id=name):
-            if name not in columns:
-                columns.append(name)
-            return name
+        case ast.Name(id=name) | ast.Constant(value=str() as name):
+            pass
         case _:
             raise ValueError
+    if name not in columns:
+        columns.append(name)
+    return name
 
 
 def _parse(formula: str) -> tuple[Tree, list[str]]:
     """Parse a formula into its tree and the columns it uses, refusing anything else."""
-    allowed = "use + - * /, brackets, numbers and column names"
+    allowed = (
+        "use + - * /, brackets, numbers and column names, "
+        "with backticks around a name that is not a plain word"
+    )
     try:
-        expression = ast.parse(formula.strip(), mode="eval").body
+        # Text and the names between backticks, by turns.
+        parts = re.split(r"`([^`]+)`", formula)
+        # Quotes of the caller's could pass for a name; a "`" left over has no pair.
+        if any(mark in text for text in parts[::2] for mark in "'\"`"):
+            raise ValueError
+        parts[1::2] = [f" ({name!r}) " for name in parts[1::2]]
+        expression = ast.parse("".join(parts).strip(), mode="eval").body
         columns: list[str] = []
         tree = _convert(expression, columns)
     except (SyntaxError, RecursionError, MemoryError, OverflowError, ValueError):
@@ -62,7 +80,8 @@ class Metric:
         The column for a plain metric, or the name the formula is shown under.
     formula
         Optional. ``+ - * /``, a leading minus, brackets, numbers and column names,
-        for example ``"orders / sessions"``. Read as text and never evaluated.
+        for example ``"orders / sessions"``. A name that is not a plain word goes between
+        backticks, as in ``"`orders.count` / sessions"``. Read as text and never evaluated.
     format
         ``"number"``, ``"percent"`` or ``"currency"`` (dollars).
     """

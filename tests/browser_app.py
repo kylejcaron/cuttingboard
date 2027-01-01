@@ -22,7 +22,12 @@ def _():
             ("web", "<b>UK</b>", 10),
         ]
     ]
-    table = pl.DataFrame(_rows, schema=["date", "platform", "market", "orders"], orient="row")
+    _cities = ["Austin", "Boston", "Chicago", "Denver", "Houston", "Miami"]
+    _cities += ["Oakland", "Portland", "Reno", "Seattle", "Tampa", "Tucson"]
+    _rows = [(*_row, _cities[(_row[0] - date(2026, 6, 3)).days % 12]) for _row in _rows]
+    # "constructor" is also a name that every JavaScript object has.
+    _columns = ["date", "platform", "market", "orders", "constructor"]
+    table = pl.DataFrame(_rows, schema=_columns, orient="row")
     board = mo.ui.anywidget(
         CuttingBoard(
             table,
@@ -44,7 +49,7 @@ def _(board, mo):
         f"lines=[{board.lines}] rows=[{board.rows}] columns=[{board.columns}] "
         f"grain={board.grain} window={board.smooth_window} "
         f"log={board.log_scale} zero={board.include_zero} incomplete={board.include_incomplete} "
-        f"focus={board.focus} "
+        f"focus={board.focus} filters={board.filters} "
         f"series={len(_finest)} orders={sum(sum(_line['values']['orders']) for _line in _finest)}"
     )
     return

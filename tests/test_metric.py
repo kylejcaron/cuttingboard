@@ -11,6 +11,8 @@ from cuttingboard import Metric
         ("(a - b) * 100", ["*", ["-", "a", "b"], 100]),
         ("a - b - c", ["-", ["-", "a", "b"], "c"]),
         ("-a + 1.5", ["+", ["-", 0, "a"], 1.5]),
+        ("`orders.count` / `Revenue ($)`", ["/", "orders.count", "Revenue ($)"]),
+        ("`a/b` - a", ["-", "a/b", "a"]),
     ],
 )
 def test_formula_becomes_a_tree(formula, tree):
@@ -28,6 +30,10 @@ def test_formula_becomes_a_tree(formula, tree):
         "a.b",
         "a ** b",
         "a[0]",
+        "`a",
+        "`` + a",
+        "`a``b`",
+        "`a`.b",
         "'x'",
         "True",
         "a if b else c",
