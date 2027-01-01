@@ -177,7 +177,7 @@ def test_a_readers_split_reaches_python(page):
     expect(reason).to_be_hidden()
 
     # A pick that Python cuts back to what it already has still shows what was kept.
-    end = page.get_by_label("To")
+    end = page.get_by_label("To", exact=True)
     end.fill("2026-07-05")  # past the last day
     expect(end).to_have_value("2026-06-30")
     expect(page.locator(".cb-tree.cb-waiting")).to_have_count(0)
