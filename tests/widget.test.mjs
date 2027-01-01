@@ -8,6 +8,7 @@ import {
   deoverlap,
   evaluate,
   fitLabels,
+  formatGiven,
   formatValue,
   isReady,
   logTicks,
@@ -63,6 +64,17 @@ test("ticks and label spacing", () => {
   assert.deepEqual(logTicks(1, 50), [1, 2, 5, 10, 20, 50]);
   assert.deepEqual(logTicks(1, 100), [1, 10, 100]);
   assert.deepEqual(deoverlap([100, 98, 20], 105), [105, 90, 20]);
+});
+
+test("a reference value is shown as it was given", () => {
+  const rows = [
+    [25.5, "number", "25.5"],
+    [0.035, "percent", "3.5%"],
+    [0.0325, "percent", "3.25%"],
+    [-12500, "currency", "-$12.5k"],
+    [0, "number", "0"],
+  ];
+  for (const [value, format, shown] of rows) assert.equal(formatGiven(value, format), shown, `${value} ${format}`);
 });
 
 test("a value is shown short, and never as zero when it is not", () => {

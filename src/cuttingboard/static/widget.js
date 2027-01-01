@@ -106,6 +106,14 @@ function formatValue(v, format) {
   }
 }
 
+// A value the author gave: as it was written, not rounded as a measured one is.
+function formatGiven(v, format) {
+  const exact = (n) => String(Number(n.toPrecision(6)));
+  if (format === "percent") return exact(v * 100) + "%";
+  const [unit, suffix] = unitOf(v);
+  return (v < 0 ? "-" : "") + (format === "currency" ? "$" : "") + exact(Math.abs(v) / unit) + suffix;
+}
+
 // Tick labels take as many decimals as the step needs.
 function formatTick(v, format, step) {
   const decimals = (s) => Math.max(0, -Math.floor(Math.log10(s) + 1e-9));
@@ -585,10 +593,8 @@ function placeLineLabels(marks, right) {
   return marks.map((mark, i) => placed[i] ?? mark);
 }
 
-// The geometry of one panel: its value scale, end labels, right margin and vertical line labels. drawGrid
-// lays out every panel before drawing any, so that the label band above the top row is one height.
-function panelLayout(panel, { times, width, height, left, showX, noName, vlines, topRow }) {
-  const { measure, lines, domain, log } = panel;
+function drawPanel(panel, { times, grain, width, height, left, showX, noName, vlines, topRow, toggleFocus }) {
+  const { measure, lines, domain, ticks, log, hlines } = panel;
   // A log chart needs room above its top tick for the word "log".
   const top = log ? 22 : 8;
   const bottom = height - (showX ? 22 : 8);
@@ -607,18 +613,13 @@ function panelLayout(panel, { times, width, height, left, showX, noName, vlines,
   const first = times[0];
   const span = times.at(-1) - first || DAY_MS;
   const xAt = (time) => left + ((time - first) / span) * plotWidth;
-  // Labels stand above the top row only, so every plot keeps the same size.
+  const x = (i) => xAt(times[i]);
+  // Labels stand above the top row only, in height added there, so every plot keeps the same size.
   const marks = placeLineLabels(
     vlines.map(({ day, label }) => ({ x: xAt(Math.min(Date.parse(day), times.at(-1))), label: topRow ? label : "" })),
     width,
   );
-  return { showX, top, bottom, y, ends, plotWidth, first, span, xAt, marks };
-}
-
-function drawPanel(panel, layout, { times, grain, width, height, left, band, toggleFocus }) {
-  const { measure, lines, ticks, log, hlines } = panel;
-  const { showX, top, bottom, y, ends, plotWidth, first, span, xAt, marks } = layout;
-  const x = (i) => xAt(times[i]);
+  const band = 15 * Math.max(0, ...marks.map((mark) => (mark.label ? mark.row + 1 : 0)));
   const svg = s("svg", { width, height: height + band, viewBox: `0 ${-band} ${width} ${height + band}` });
 
   for (const [v, text] of ticks) {
@@ -690,7 +691,7 @@ function drawPanel(panel, layout, { times, grain, width, height, left, band, tog
   // A horizontal line's label sits just above it, or just below where the top of the plot would clip it.
   const hlineYs = deoverlap(hlines.map(({ value }) => (y(value) - 8 < top + 6 ? y(value) + 9 : y(value) - 8)), bottom);
   hlines.forEach(({ value, label }, n) => {
-    const text = formatValue(value, measure.shownFormat);
+    const text = formatGiven(value, measure.shownFormat);
     svg.append(
       s("text", { class: "cb-reflabel", x: left + 4, y: hlineYs[n], "dominant-baseline": "central" }, label ? `${label} ${text}` : text),
     );
@@ -1386,10 +1387,10 @@ function render({ model, el }) {
       return slots.rows ? keyName(rowKey) : null;
     };
 
-    // Every top-row label band is as tall as the tallest label stack in the grid, so that the top row lines up.
-    const layouts = panels.map((panel, n) =>
-      panelLayout(panel, {
+    const cards = panels.flatMap((panel, n) => {
+      const plot = drawPanel(panel, {
         times,
+        grain,
         width,
         height,
         left,
@@ -1397,18 +1398,6 @@ function render({ model, el }) {
         noName: !view.placed.length,
         vlines: view.vlines,
         topRow: n < columns,
-      }),
-    );
-    const band = 15 * Math.max(0, ...layouts.flatMap((layout) => layout.marks.map((mark) => (mark.label ? mark.row + 1 : 0))));
-
-    const cards = panels.flatMap((panel, n) => {
-      const plot = drawPanel(panel, layouts[n], {
-        times,
-        grain,
-        width,
-        height,
-        left,
-        band: n < columns ? band : 0,
         toggleFocus,
       });
       drawn.push(plot);
@@ -1491,6 +1480,6 @@ function render({ model, el }) {
 }
 
 export {
-  evaluate, formatValue, smooth, niceTicks, logTicks, deoverlap, fitLabels, selection, repairSlots, assignSlot, isReady, buildView, timeTicks, placeLineLabels,
+  evaluate, formatGiven, formatValue, smooth, niceTicks, logTicks, deoverlap, fitLabels, selection, repairSlots, assignSlot, isReady, buildView, timeTicks, placeLineLabels,
 };
 export default { render };

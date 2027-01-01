@@ -153,12 +153,14 @@ the range, and one period is enough. The slider writes the first day of its firs
 day of its last. If no period is in the range, all are drawn.
 
 **Reference lines.** `vlines` takes a date, a list of dates, or `{date: label}`. Each date draws a vertical
-line on every chart, and labels are optional. A week or month is placed at its true date, or on its point
-when the date falls inside the last drawn period. A date outside the table or the date range is not drawn.
+line on every chart, and labels are optional. At week and month grain the line stands at its own date while
+a point stands at its period's first day, so a fall can seem to start before the line. A date after the last
+point but inside its period is drawn on that point. A date outside the periods drawn is not drawn.
 `hlines` takes `{measure: value}`, `{measure: [values]}` or `{measure: {value: label}}`. Each value draws a
 horizontal line only on charts of its measure, and it stretches the y axis to include that value. A share
-view draws no horizontal line, and a log axis does not draw a value of zero or less. A horizontal line keeps
-its height at every grain. A bad date, unknown measure or non-finite value is refused by the checks on
+view draws no horizontal line, and a log axis does not draw a value of zero or less. A line on a sum keeps
+its value at every grain and breakout, so its label should say what it is for ("Daily target"): tying it to
+one grain would need a state that does not read back. A bad date, unknown measure or non-finite value is refused by the checks on
 settings; a date outside the data is not an error and is simply not drawn.
 
 Series come in no particular order: the browser looks them up by key.

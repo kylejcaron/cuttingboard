@@ -4,7 +4,7 @@ cuttingboard draws time series dashboards in [marimo](https://marimo.io). You gi
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.png">
-  <img alt="A dashboard of conversion rate by platform from March to June 2026. iOS is in focus and drops in early June." src="docs/images/demo-light.png">
+  <img alt="A dashboard of conversion rate by platform from March to June 2026. iOS is in focus and drops in early June, at a vertical line marked Checkout release." src="docs/images/demo-light.png">
 </picture>
 
 The package is not released yet.
@@ -160,29 +160,27 @@ Two cases warn and fall back, because filtering a table can cause them:
 
 ## Reference lines
 
-Pass `vlines` and `hlines` to mark dates or values on the charts:
+Mark a date with `vlines` and a value with `hlines`. This cell uses the same `cube`:
 
 ```python
-board = mo.ui.anywidget(
+marked = mo.ui.anywidget(
     CuttingBoard(
         cube,
-        metrics=["orders", Metric("conversion_rate", formula="orders / sessions", format="percent")],
-        measures=["orders", "conversion_rate"],
+        metrics=Metric("conversion_rate", formula="orders / sessions", format="percent"),
         lines="platform",
         vlines={"2026-06-15": "Checkout release"},
         hlines={"conversion_rate": {0.05: "Target"}},
     )
 )
+marked
 ```
 
-The labels are optional: `vlines="2026-06-15"` and `hlines={"conversion_rate": 0.05}` draw unlabelled lines.
+Labels are optional: `vlines="2026-06-15"` and `hlines={"conversion_rate": 0.05}` work too, and so do lists of dates or values.
 
-- A vertical line sits on its date across every chart, and its label stands above the top row.
-- A horizontal line is drawn only on the charts of its measure, and it stretches the y axis to include its value.
-- A week or month sits on its true date, or on its point when the date falls inside the last drawn period. A date outside the table or the date range is not drawn.
-- A horizontal line keeps its height at every grain, so a monthly chart and a daily one show it at the same value. A share of the total has no horizontal line, since its values are shares, and on a log axis a value of zero or less is not drawn.
-
-A bad date, unknown measure or value that is not a finite number is an error in the call.
+- **A vertical line** is on every chart. It is not drawn while its date is outside the dates shown.
+- **A horizontal line** is on the charts of its measure, and the y axis stretches to show it. It is not drawn on a share of the total, or at zero or less on a log scale.
+- **Weeks and months:** a vertical line stands at its own date, but a point stands at the start of its week or month. So a fall can seem to start before the line.
+- **Sums:** a horizontal line on a sum such as orders keeps its value at every grain and breakout. Say in the label what it is for, as in "Daily target".
 
 ## Read the settings in another cell
 
