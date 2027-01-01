@@ -245,7 +245,7 @@ followed
 
 A path may end after a split or after a card. `"drivers"` works at any step, for the metric reached there, and each breakout splits once. Only a metric that adds up across groups, or is a ratio, can be split by a breakout.
 
-A breakout draws the five values with the largest numbers, and any value named in the path. The rest are one card, "Other". A wide tree scrolls sideways.
+A breakout draws the five values whose numbers are largest, up or down, and any value named in the path. The rest are one card, "Other (N)", where N counts them. A wide tree scrolls sideways.
 
 ### Put it in a report or a chat reply
 
@@ -273,7 +273,7 @@ You get one dict for each card drawn, top first. The second one here, rounded:
  "change": 3920, "contribution": 193.7}
 ```
 
-`path` leads to the card, so you can assign it to `tree.path`. It is `None` for "Other" and "Unattributed". A value or number that cannot be worked out is `None`.
+`path` leads to the card, so you can assign it to `tree.path`. It is `None` for the "Other" card and "Unattributed". A value or number that cannot be worked out is `None`.
 
 ### Tree settings
 
