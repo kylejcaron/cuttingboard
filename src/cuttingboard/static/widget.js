@@ -570,8 +570,9 @@ function timeTicks(first, last, xAt, dayWidth, grain) {
 }
 
 // Where the labels of vertical lines go, in rows above the plot. A label takes the lowest row where it
-// overlaps no label already there; labels are placed from the last back, so earlier labels keep lower rows.
-// A label flips left of its line where it would pass `right`. Returns marks in input order.
+// overlaps no label already there; they are placed from the last back, so that a line rising to its label
+// does not cross a later one. A label stands right of its line, or left where it would pass `right`, or
+// over it where neither side has room. Returns marks in input order.
 function placeLineLabels(marks, right) {
   const rows = [];
   const placed = [];
@@ -579,8 +580,9 @@ function placeLineLabels(marks, right) {
     const mark = marks[i];
     if (!mark.label) continue;
     const width = mark.label.length * 6.8;
-    const flip = mark.x + 4 + width > right;
-    const from = flip ? mark.x - 4 - width : mark.x + 4;
+    const fits = mark.x + 4 + width <= right;
+    const flip = !fits && mark.x - 4 - width >= 0;
+    const from = fits ? mark.x + 4 : flip ? mark.x - 4 - width : Math.max(0, right - width);
     const to = from + width;
     let row = rows.findIndex((held) => held.every(([a, b]) => to + 6 <= a || b + 6 <= from));
     if (row < 0) {
@@ -588,7 +590,7 @@ function placeLineLabels(marks, right) {
       rows.push([]);
     }
     rows[row].push([from, to]);
-    placed[i] = { ...mark, row, anchor: flip ? "end" : "start", textX: flip ? mark.x - 4 : mark.x + 4 };
+    placed[i] = { ...mark, row, anchor: flip ? "end" : "start", textX: flip ? to : from };
   }
   return marks.map((mark, i) => placed[i] ?? mark);
 }

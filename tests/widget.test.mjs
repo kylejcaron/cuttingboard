@@ -475,6 +475,10 @@ test("vertical line labels flip left at the right edge and stack only when they 
     ],
   );
   assert.deepEqual(placed[3], { x: 190, label: "" });
+  // Too long for either side of its line in a narrow chart: kept inside it.
+  const [narrow] = placeLineLabels([{ x: 80, label: "Checkout release" }], 180);
+  const end = narrow.textX + 16 * 6.8;
+  assert.ok(narrow.anchor === "start" && narrow.textX >= 0 && end <= 180.001, JSON.stringify(narrow));
 });
 
 test("data is ready only for the placed breakouts and the ticked measures' columns", () => {
