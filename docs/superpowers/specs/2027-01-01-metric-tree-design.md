@@ -152,8 +152,8 @@ over the sums of the matching rows, so a ratio is always a ratio of sums.
   the same number of whole months before, so June is compared with May.
 - `"year"` is 364 days earlier, which keeps the weekdays in step. For whole calendar months it is the same
   months a year earlier.
-- The default range is never compared by whole months. `"previous"` takes the same number of days before it, which always
-  fits the table, and `"year"` takes 364 days earlier.
+- If the table does not hold the whole months before, `"previous"` takes the same number of days before instead. So
+  the default range always fits, and it needs no rule of its own.
 - The earlier window may start before the table if it reaches into it and the days it misses fall on weekdays the
   table does not usually have rows on: a Monday-to-Friday table that starts on 3 August can compare September with August.
 - Weekly and monthly tables use their own periods, whole.
