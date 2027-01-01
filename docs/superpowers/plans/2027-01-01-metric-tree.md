@@ -268,8 +268,8 @@ class MetricTree(anywidget.AnyWidget):
   Add `test_a_new_metric_from_the_browser_starts_a_new_path` to `tests/test_metric_tree.py`: from a path through drivers, set `_request` to
   `{"id": 1, "picks": [{"metric": "orders"}]}`. Expect `orders`, its default path, and `_refusal == {"id": 1, "reason": ""}`.
 - [ ] **Step 3: Run it.** `uv run pytest tests/test_browser.py -k split_reaches -q`. Expected: no such menu.
-- [ ] **Step 4: Implement the Python side.** An observer on `_request` checks the merged settings with `check_tree_settings`. A request with a
-  metric and no path first gets that metric's default path. It sets them together, and always answers with a `_refusal` carrying the request's `id`. Any change of a setting, from either side, rebuilds
+- [ ] **Step 4: Implement the Python side.** An observer on `_request` applies its picks in order, each checked with `check_tree_settings` and
+  set as one change. A pick with a metric and no path first gets that metric's default path. A refused pick does not stop the next. It joins the reasons, and always answers with a `_refusal` carrying the request's `id`. Any change of a setting, from either side, rebuilds
   `_view`.
 - [ ] **Step 5: Implement `metric_tree.js`.** A row of native controls: metric, comparison, two dates with `min` and `max` from `_view.dates`.
   Below it `_view.html`. One `change` listener on the tree sends `{path: JSON.parse(event.target.value)}`. Dates are sent when both are set
