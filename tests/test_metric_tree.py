@@ -274,6 +274,9 @@ def test_what_filtering_can_cause_falls_back_in_the_call_only():
     with pytest.warns(UserWarning, match="date_range"):
         early = MetricTree(TABLE, metrics="orders", date_range=["2026-05-11", "2026-05-20"])
     assert early.date_range == ["2026-06-08", "2026-07-05"]
+    with pytest.warns(UserWarning, match="date_range"):
+        late = MetricTree(TABLE, metrics="orders", date_range=["2026-08-01", "2026-08-28"])
+    assert late.date_range == ["2026-06-08", "2026-07-05"]
     with pytest.raises(traitlets.TraitError):
         tree.compare = "year"
     assert tree.compare == "previous"
@@ -286,6 +289,37 @@ def test_assigning_a_metric_resets_the_path():
     tree = _main(path=PATH_IOS)
     tree.metric = "orders"
     assert tree.path == ["platform"]
+
+
+def test_a_table_with_one_period_is_refused():
+    one_day = TABLE.filter(pl.col("date") == START)
+    with pytest.raises(ValueError, match="two periods"):
+        MetricTree(one_day, metrics="orders")
+
+
+def test_a_constant_gap_between_parts_and_total_keeps_its_unattributed_row():
+    gap = pl.DataFrame(
+        [
+            {
+                "date": START + timedelta(offset),
+                "revenue": 105,
+                "new_revenue": 60,
+                "old_revenue": 40,
+            }
+            for offset in range(DAYS)
+        ]
+    )
+    tree = MetricTree(
+        gap,
+        metrics=[Metric("revenue", format="currency"), "new_revenue", "old_revenue"],
+        drivers={"revenue": ["new_revenue", "old_revenue"]},
+        metric="revenue",
+    )
+    unattributed = tree.contributions[-1]
+    assert unattributed["label"] == "Unattributed"
+    assert unattributed["before"] == pytest.approx(140)
+    assert unattributed["after"] == pytest.approx(140)
+    assert unattributed["contribution"] == pytest.approx(0)
 
 
 def test_labels_and_headings():

@@ -157,6 +157,8 @@ def _table(
 ) -> _Table:
     components = list(dict.fromkeys(column for metric in metrics for column in metric.components))
     cube = Cube(data, time=time, breakouts=breakouts, components=components)
+    if len(cube.periods) < 2:
+        raise ValueError("the table needs at least two periods to compare")
     if "drivers" in cube.breakouts:
         raise ValueError(
             "'drivers' is reserved for splitting a metric by its drivers; rename the column"
@@ -256,11 +258,20 @@ def _check_compare(compare: str) -> None:
         raise ValueError(f"compare must be 'previous' or 'year'; got {compare!r}")
 
 
-def _check_span(table: _Table, span: list[str]) -> None:
-    first, last = table.cube.dates
+def _check_range(span: list[str]) -> None:
     if span and not _is_range(span):
         raise ValueError(f"date_range must be [] or a start and an end date; got {span!r}")
-    if span and (span[0] > last or span[1] < first):
+
+
+def _overlaps(table: _Table, span: list[str]) -> bool:
+    first, last = table.cube.dates
+    return span[0] <= last and span[1] >= first
+
+
+def _check_span(table: _Table, span: list[str]) -> None:
+    _check_range(span)
+    if span and not _overlaps(table, span):
+        first, last = table.cube.dates
         raise ValueError(
             f"date_range must overlap the table's dates, {first} to {last}; got {span!r}"
         )
@@ -286,11 +297,11 @@ def _windows_or_raise(table: _Table, span: list[str], compare: str) -> tuple[Spa
 def _fall_back(table: _Table, span: list[str], compare: str) -> tuple[list[str], str]:
     """Drop a date range or comparison that the table cannot make, with a warning."""
     _check_compare(compare)
-    _check_span(table, span)
-    if span and _windows(table, span, compare) is None:
+    _check_range(span)
+    if span and (not _overlaps(table, span) or _windows(table, span, compare) is None):
         warnings.warn(
-            f"date_range={span!r} has no window of the same length before it, "
-            "so the default range is used",
+            f"date_range={span!r} is outside the table or has no window of the same length "
+            "before it, so the default range is used",
             UserWarning,
             stacklevel=3,
         )
@@ -440,9 +451,8 @@ def _driver_children(
         _measure(leftover, frame)
         total, parts = parent.change, _sum_all([card.contribution for card in cards])
         leftover.contribution = None if total is None or parts is None else total - parts
-        if leftover.contribution is None or not math.isclose(
-            leftover.contribution, 0, abs_tol=1e-9
-        ):
+        reads = (leftover.after, leftover.contribution)
+        if any(value is None or not math.isclose(value, 0, abs_tol=1e-9) for value in reads):
             cards.append(leftover)
     for card in cards:
         card.chosen = chosen is not None and card.key == chosen
@@ -584,9 +594,7 @@ def _card(card: _Card, series: list[float | None]) -> Card:
             )
         )
     subtitle = None
-    if card.before is None:
-        subtitle = _GAP_TEXT
-    elif card.before > 0 and card.change is not None:
+    if card.before is not None and card.before > 0 and card.change is not None:
         rate = card.change / card.before
         change = f"{_signed(rate)}{format_value(abs(rate), 'percent')}"
         subtitle = f"{change} from {format_value(card.before, card.metric.format)}"
@@ -778,7 +786,9 @@ class MetricTree(traitlets.HasTraits):
         title = self.title or _title(cards[0])
         subtitle = self.subtitle or _subtitle(plan)
         settings = {"title": title, "subtitle": subtitle, **self._settings()}
-        digest = hashlib.sha256(json.dumps([self.contributions, settings], default=str).encode())
+        digest = hashlib.sha256(
+            json.dumps([[card.row() for card in cards], settings], default=str).encode()
+        )
         nodes = tuple((f"n{i}", _card(card, card.series)) for i, card in enumerate(cards))
         wires = tuple(
             Wire(
