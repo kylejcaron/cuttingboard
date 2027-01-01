@@ -11,7 +11,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Context, Decimal
 from typing import Final, Literal, cast
 
-from cuttingboard._cube import Span, _month, _months_apart
+from cuttingboard._cube import Span, _month, _months_apart, _weekdays
 from cuttingboard._metric import Tree
 
 type Values = dict[str, float | None]  # column -> sum
@@ -91,8 +91,9 @@ def windows(
     -------
     tuple or None
         ``(before, after)``. None if `before` would start before the table does, or if
-        `span` overlaps no period of a weekly or monthly table. In a daily table the
-        days before it starts do not count if they fall on weekdays it has no rows on.
+        `span` overlaps no period of a weekly or monthly table. A daily table's `before`
+        may start early if it reaches into the table and the days it misses fall on
+        weekdays the table does not usually have rows on.
     """
     first = periods[0][0]
     if grain == "day":
@@ -128,15 +129,17 @@ def windows(
             before = (span[0] - timedelta(364), span[1] - timedelta(364))
         else:
             before = _months_earlier(span, 12)
-    fits = before[0] >= first or (grain == "day" and _no_rows_missing(periods, before))
+    fits = before[0] >= first or (
+        grain == "day" and before[1] >= first and _no_rows_missing(periods, before)
+    )
     return (before, span) if fits else None
 
 
 def _no_rows_missing(periods: list[Span], span: Span) -> bool:
     """Check that a daily table would have no row on the days of `span` before it starts."""
-    used = {day.weekday() for day, _ in periods}
+    _, used = _weekdays([day for day, _ in periods])
     # Seven days hold every weekday, so no more of them need a look.
-    missing = min((min(periods[0][0], span[1] + timedelta(1)) - span[0]).days, 7)
+    missing = min((periods[0][0] - span[0]).days, 7)
     return all((span[0] + timedelta(i)).weekday() not in used for i in range(missing))
 
 

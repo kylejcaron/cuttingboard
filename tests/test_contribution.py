@@ -138,6 +138,27 @@ WEEKDAYS = _daily(date(2026, 1, 1), date(2026, 7, 3), weekdays_only=True)
             "previous",
             (("2026-08-01", "2026-08-31"), ("2026-09-01", "2026-09-30")),
         ),
+        # One stray Saturday does not make Saturday a day the table has rows on.
+        (
+            sorted(
+                [
+                    *_daily(date(2026, 8, 3), date(2026, 9, 30), weekdays_only=True),
+                    (date(2026, 9, 12), date(2026, 9, 12)),
+                ]
+            ),
+            "day",
+            ("2026-09-01", "2026-09-30"),
+            "previous",
+            (("2026-08-01", "2026-08-31"), ("2026-09-01", "2026-09-30")),
+        ),
+        # The weekend before a Monday start holds none of the table.
+        (
+            _daily(date(2026, 8, 3), date(2026, 9, 30), weekdays_only=True),
+            "day",
+            ("2026-08-03", "2026-08-04"),
+            "previous",
+            None,
+        ),
     ],
 )
 def test_windows(periods, grain, span, compare, expected):

@@ -61,6 +61,17 @@ def _spans(period: Callable[[date], tuple[date, date]], first: date, last: date)
     return spans
 
 
+def _weekdays(days: list[date]) -> tuple[set[int], set[int]]:
+    """Find the weekdays with rows in half the weeks that have any, and those to expect rows on.
+
+    The second set is the first, or every weekday used if none is that common.
+    """
+    used = Counter(day.weekday() for day in days)
+    weeks = len({_week(day)[0] for day in days})
+    usual = {weekday for weekday, count in used.items() if 2 * count >= weeks}
+    return usual, usual or set(used)
+
+
 def _grains(days: list[date]) -> dict[str, dict[str, tuple[str, bool]]]:
     """Find the grains on offer for the distinct dates of a table, given in order.
 
@@ -82,12 +93,9 @@ def _grains(days: list[date]) -> dict[str, dict[str, tuple[str, bool]]]:
         return {"week": {str(day): (str(day), True) for day in steps}}
 
     # A day with no rows is missing only on a weekday that has rows in half the weeks with any.
-    used = Counter(day.weekday() for day in days)
-    weeks = len({_week(day)[0] for day in days})
-    usual = {weekday for weekday, count in used.items() if 2 * count >= weeks}
+    usual, expected = _weekdays(days)
     present = set(days)
     drawn = [str(day) for day in steps if day in present or day.weekday() in usual]
-    expected = usual or set(used)
     grains = {"day": {day: (day, True) for day in drawn}}
     for grain, period in (("week", _week), ("month", _month)):
         periods = {}
