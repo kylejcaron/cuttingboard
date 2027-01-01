@@ -116,8 +116,13 @@ def _labelled(value: Any, key: Callable[[Any], Any]) -> dict[Any, str]:
     return lines
 
 
-def _texts(value: Any) -> list[str]:
-    """One filter value or several as the text the charts show, and None as none."""
+def _texts(value: Any) -> Any:
+    """One filter value or several as the text the charts show, and None as none.
+
+    A dict is returned as it is, for the type check to refuse.
+    """
+    if isinstance(value, Mapping):
+        return value
     listed = _listed(value)
     return [
         # NaN is the one number that does not equal itself.
@@ -139,14 +144,12 @@ def _filtered(value: Any) -> Any:
         return {}
     if not isinstance(value, Mapping):
         return value
-    return _without_empty(
-        {
-            name: {key: _texts(values) for key, values in picked.items()}
-            if isinstance(picked, Mapping)
-            else _texts(picked)
-            for name, picked in value.items()
-        }
-    )
+    return {
+        name: {key: _texts(values) for key, values in picked.items()}
+        if isinstance(picked, Mapping)
+        else _texts(picked)
+        for name, picked in value.items()
+    }
 
 
 def _number(value: Any) -> float:
@@ -591,6 +594,8 @@ class CuttingBoard(anywidget.AnyWidget):
             # An unknown grain has no window; check_settings refuses the grain.
             settings["smooth_window"] = _WINDOWS.get(settings["grain"], (2,))[0]
         check_settings(settings, spec)
+        # Dropped only now, so that an unknown name is refused even with no values.
+        settings["filters"] = _without_empty(settings["filters"])
         for message in _keeping_nothing(settings["filters"], cube.breakouts):
             warnings.warn(message, stacklevel=2)
 
@@ -617,8 +622,6 @@ class CuttingBoard(anywidget.AnyWidget):
     @traitlets.validate(*_CHECKED)
     def _validate_setting(self, proposal: Any) -> Any:
         name, value = proposal["trait"].name, proposal["value"]
-        if name == "filters":
-            value = _without_empty(value)
         settings = {other: getattr(self, other) for other in _CHECKED}
         settings[name] = value
         try:
@@ -626,7 +629,7 @@ class CuttingBoard(anywidget.AnyWidget):
         except ValueError as error:
             # Only TraitError makes traitlets roll back a batch of changes.
             raise traitlets.TraitError(str(error)) from None
-        return value
+        return _without_empty(value) if name == "filters" else value
 
     @traitlets.observe("measures", *_SLOTS, "filters")
     def _sum_again(self, _change: Any) -> None:

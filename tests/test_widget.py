@@ -249,6 +249,8 @@ def test_several_measures_are_given_a_free_slot(slots, placed):
         ({"filters": {"nope": "US"}}, "'platform'"),
         ({"filters": {"market": {"only": ["US"]}}}, "exclude"),
         ({"filters": "US"}, "filters must be"),
+        ({"filters": {"nope": []}}, "'platform'"),
+        ({"filters": {"market": {"exclude": {"only": ["US"]}}}}, "filters must be"),
     ],
 )
 def test_bad_arguments_are_refused_saying_what_is_allowed(settings, allowed):
@@ -340,6 +342,8 @@ def test_new_slots_and_measures_bring_new_sums():
     assert total() == 4
     board.filters = {"market": []}
     assert (board.filters, total()) == ({}, 8)
+    with pytest.raises(traitlets.TraitError):
+        board.filters = {"nope": []}
 
 
 def test_slots_swapped_in_one_message_are_accepted():
