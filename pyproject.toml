@@ -1,0 +1,104 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cuttingboard"
+version = "0.1.0.dev0"
+description = "An anywidget dashboard for time series and panel data, shown in marimo."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Kyle Caron", email = "kyle.j.caron@gmail.com" }]
+dependencies = [
+    "anywidget>=0.9",
+    "narwhals>=2.24",
+    "traitlets>=5.14",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering",
+]
+
+[project.urls]
+Repository = "https://github.com/kylejcaron/cuttingboard"
+Issues = "https://github.com/kylejcaron/cuttingboard/issues"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pandas>=2.2",
+    "polars>=1.0",
+    "pyarrow>=25.0.0",
+    "ruff>=0.15",
+    "ty>=1,<2",
+    "prek>=0.4.5",
+    "marimo>=0.26",
+    "playwright>=1.50",
+]
+
+# PyPI rejects core metadata 2.5, which hatchling 1.30 defaults to.
+# Drop once https://github.com/pypi/warehouse/issues/19083 ships.
+[tool.hatch.build.targets.wheel]
+packages = ["src/cuttingboard"]
+core-metadata-version = "2.4"
+
+[tool.hatch.build.targets.sdist]
+core-metadata-version = "2.4"
+only-include = [
+    ".github",
+    ".pre-commit-config.yaml",
+    "AGENTS.md",
+    "Makefile",
+    "README.md",
+    "pyproject.toml",
+    "src",
+    "tests",
+    "uv.lock",
+]
+
+[tool.ruff]
+line-length = 99
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.ruff.lint]
+select = ["B", "C90", "D", "E", "F", "I", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "RUF", "S", "UP", "W"]
+ignore = ["RUF001", "RUF002", "RUF012"]
+
+[tool.ruff.lint.mccabe]
+# Anti-spaghetti gate: flag functions with cyclomatic complexity >= 25.
+max-complexity = 24
+
+[tool.ruff.lint.pylint]
+max-branches = 24
+max-statements = 100
+max-returns = 12
+max-args = 24
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D", "S101", "PLR0915"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: exercises marimo, a subprocess or the filesystem",
+    "slow: drives a real browser; run by make test-browser",
+]
+addopts = ["-v", "--strict-markers", "--strict-config"]
+
+[tool.ty.environment]
+python-version = "3.12"
+root = ["src"]
