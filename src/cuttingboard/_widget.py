@@ -288,6 +288,23 @@ def _needed(spec: dict, settings: Mapping[str, Any]) -> tuple[list[str], list[st
     return by, list(columns)
 
 
+def _typed(widget: traitlets.HasTraits, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Check the type of each argument of a widget, and turn NumPy scalars into Python ones."""
+    traits: dict[str, Any] = widget.class_traits() | _ARGUMENTS
+    typed = {}
+    for name, value in arguments.items():
+        if value is None and name in _OPTIONAL:
+            typed[name] = None
+            continue
+        plain = value.item() if getattr(value, "shape", None) == () else value
+        try:
+            typed[name] = traits[name].validate(widget, plain)
+        except traitlets.TraitError:
+            kind = _WORDS.get(name) or _KINDS[type(traits[name])]
+            raise ValueError(f"{name} must be {kind}; got {value!r}") from None
+    return typed
+
+
 class CuttingBoard(anywidget.AnyWidget):
     """Time series charts of a long table, re-cut by the reader without more code.
 
@@ -437,7 +454,8 @@ class CuttingBoard(anywidget.AnyWidget):
         dates = _listed(date_range)
         if isinstance(dates, list):
             dates = [_day(day) for day in dates]
-        settings = self._typed(
+        settings = _typed(
+            self,
             {
                 "metrics": _listed(metrics),
                 "time": time,
@@ -463,7 +481,7 @@ class CuttingBoard(anywidget.AnyWidget):
                 "title": title,
                 "subtitle": subtitle,
                 "show_settings": show_settings,
-            }
+            },
         )
         metrics = _metric_list(settings.pop("metrics"))
         time, breakouts, labels = (settings.pop(name) for name in ("time", "breakouts", "labels"))
@@ -513,22 +531,6 @@ class CuttingBoard(anywidget.AnyWidget):
 
         self._cube = cube
         super().__init__(_spec=spec, _data=cube.view(*_needed(spec, settings)), **settings)
-
-    def _typed(self, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Check the type of each argument, and turn NumPy scalars into Python ones."""
-        traits: dict[str, Any] = self.class_traits() | _ARGUMENTS
-        typed = {}
-        for name, value in arguments.items():
-            if value is None and name in _OPTIONAL:
-                typed[name] = None
-                continue
-            plain = value.item() if getattr(value, "shape", None) == () else value
-            try:
-                typed[name] = traits[name].validate(self, plain)
-            except traitlets.TraitError:
-                kind = _WORDS.get(name) or _KINDS[type(traits[name])]
-                raise ValueError(f"{name} must be {kind}; got {value!r}") from None
-        return typed
 
     @traitlets.validate(*_CHECKED)
     def _validate_setting(self, proposal: Any) -> Any:

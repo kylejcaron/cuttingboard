@@ -1,5 +1,8 @@
 """The metric tree: its rows, its refusals, its fallbacks and its HTML."""
 
+import html
+import json
+import math
 import re
 from datetime import date, timedelta
 from typing import Any
@@ -9,7 +12,7 @@ import pytest
 import traitlets
 
 from cuttingboard import Metric, MetricTree
-from cuttingboard._metric_tree import THEME
+from cuttingboard._metric_tree import _THEME
 
 START = date(2026, 5, 11)
 SWITCH = date(2026, 6, 8)  # the first day of the later window; 28 days each side
@@ -107,101 +110,138 @@ PATH_IOS = ["drivers", "conversion_rate", "platform", "ios"]
 PATH_UK = ["drivers", "conversion_rate", "market", "<b>UK</b>"]
 
 
-def _main(**settings) -> MetricTree:
+def _main(data=TABLE, **settings) -> MetricTree:
     arguments: dict[str, Any] = {
         "metrics": METRICS,
         "drivers": DRIVERS,
         "metric": "revenue",
     } | settings
-    return MetricTree(TABLE, **arguments)
+    return MetricTree(data, **arguments)
 
 
-def _same(actual, expected):
-    """Compare one number of a row: a gap is None, any other number only to rounding."""
-    return actual == (None if expected is None else pytest.approx(expected))
+def _with_market(name: str, first: date = START, **columns) -> pl.DataFrame:
+    """TABLE with one more market on ios, on each day from `first` on."""
+    rows = [
+        {"date": START + timedelta(offset), "platform": "ios", "market": name, **columns}
+        for offset in range((first - START).days, DAYS)
+    ]
+    return pl.concat([TABLE, pl.DataFrame(rows, schema=TABLE.schema)])
 
 
-def _check_rows(rows: list[dict], expected: list[dict]) -> None:
-    assert len(rows) == len(expected)
+def _cards(drawn: str) -> list[str]:
+    """The HTML of each card, top first."""
+    return re.split(r'(?=<div id="cbt-\w+-card-)', drawn)[1:]
+
+
+def _texts(card: str) -> list[str]:
+    return [text for text in re.findall(r">([^<>]+)<", card) if not text.startswith(".")]
+
+
+def _points(drawn: str) -> int:
+    """The number of points of the top card's small chart."""
+    return sum(len(line.split()) for line in re.findall(r'points="([^"]*)"', _cards(drawn)[0]))
+
+
+def _check_rows(rows: list[dict], expected: list[tuple]) -> None:
+    """Compare rows with (path, label, before, after, change, contribution), to rounding."""
+    assert [(row["path"], row["label"]) for row in rows] == [want[:2] for want in expected]
     for row, want in zip(rows, expected, strict=True):
-        assert row["path"] == want["path"]
-        assert row["label"] == want["label"]
-        for key in ("before", "after", "change", "contribution"):
-            assert _same(row[key], want[key]), (key, row)
-
-
-def _colour_at(html: str, text: str) -> str:
-    """The colour that was set last before the text, of the two a card's text uses."""
-    start = html.index(f">{text}<")
-    found = [(html.rfind(colour, 0, start), colour) for colour in (THEME.muted, THEME.text)]
-    return max(found)[1]
+        numbers = [row[key] for key in ("before", "after", "change", "contribution")]
+        assert numbers == [None if n is None else pytest.approx(n) for n in want[2:]], row
 
 
 def test_contributions_read_as_rows():
     tree = _main(path=["drivers", "conversion_rate", "platform"])
+    rate = ["drivers", "conversion_rate"]
     _check_rows(
         tree.contributions,
         [
-            {
-                "path": [],
-                "label": "Revenue",
-                "before": 105000,
-                "after": 84000,
-                "change": -21000,
-                "contribution": None,
-            },
-            {
-                "path": ["drivers", "sessions"],
-                "label": "Sessions",
-                "before": 70000,
-                "after": 44800,
-                "change": -25200,
-                "contribution": -42000,
-            },
-            {
-                "path": ["drivers", "conversion_rate"],
-                "label": "Conversion rate",
-                "before": 0.03,
-                "after": 0.0375,
-                "change": 0.0075,
-                "contribution": 21000,
-            },
-            {
-                "path": ["drivers", "order_value"],
-                "label": "Order value",
-                "before": 50,
-                "after": 50,
-                "change": 0,
-                "contribution": 0,
-            },
-            {
-                "path": ["drivers", "conversion_rate", "platform", "ios"],
-                "label": "ios",
-                "before": 0.03,
-                "after": 0.0375,
-                "change": 0.0075,
-                "contribution": 0.0050625,
-            },
-            {
-                "path": ["drivers", "conversion_rate", "platform", "web"],
-                "label": "web",
-                "before": 0.03,
-                "after": 0.0375,
-                "change": 0.0075,
-                "contribution": 0.0024375,
-            },
+            ([], "Revenue", 105000, 84000, -21000, None),
+            (["drivers", "sessions"], "Sessions", 70000, 44800, -25200, -42000),
+            (rate, "Conversion rate", 0.03, 0.0375, 0.0075, 21000),
+            (["drivers", "order_value"], "Order value", 50, 50, 0, 0),
+            ([*rate, "platform", "ios"], "ios", 0.03, 0.0375, 0.0075, 0.0050625),
+            ([*rate, "platform", "web"], "web", 0.03, 0.0375, 0.0075, 0.0024375),
         ],
     )
 
 
+# revenue: sessions 1500 a day before and 1200 after on ios, with the same sales.
+_IOS_SESSIONS = 63000 * math.log(1200 / 1500)
+
+
+@pytest.mark.parametrize(
+    ("data", "drivers", "path", "expected"),
+    [
+        pytest.param(
+            TABLE,
+            DRIVERS,
+            ["platform", "ios", "drivers", "sessions"],
+            [
+                (["platform", "web"], -21000),
+                (["platform", "ios"], 0),
+                (["platform", "ios", "drivers", "sessions"], _IOS_SESSIONS),
+                (["platform", "ios", "drivers", "conversion_rate"], -_IOS_SESSIONS),
+                (["platform", "ios", "drivers", "order_value"], 0),
+            ],
+            id="drivers of a group",
+        ),
+        pytest.param(
+            TABLE,
+            DRIVERS | {"conversion_rate": ["orders", "sessions"]},
+            ["drivers", "conversion_rate", "drivers", "orders"],
+            [
+                (["drivers", "sessions"], -42000),
+                (["drivers", "conversion_rate"], 21000),
+                (["drivers", "order_value"], 0),
+                (["drivers", "conversion_rate", "drivers", "orders"], -0.0075),
+                (["drivers", "conversion_rate", "drivers", "sessions"], 0.015),
+            ],
+            id="drivers of a driver",
+        ),
+        pytest.param(
+            TABLE.with_columns(market=pl.col("market").replace("US", "platform")),
+            DRIVERS,
+            ["market", "platform", "platform", "ios"],
+            [
+                (["market", "<b>UK</b>"], -18200),
+                (["market", "platform"], -2800),
+                (["market", "platform", "platform", "web"], -11200),
+                (["market", "platform", "platform", "ios"], 8400),
+            ],
+            id="a value named like a breakout",
+        ),
+    ],
+)
+def test_a_path_alternates_splits_and_children(data, drivers, path, expected):
+    rows = _main(data, drivers=drivers, path=path).contributions[1:]
+    assert [row["path"] for row in rows] == [want for want, _ in expected]
+    assert [row["contribution"] for row in rows] == pytest.approx([n for _, n in expected])
+
+
+PARTS = {"revenue": ["new_revenue", "old_revenue"]}
+
+
 def test_parts_that_miss_their_total_leave_an_unattributed_row():
-    tree = _main(drivers={"revenue": ["new_revenue", "old_revenue"]}, path=["drivers"])
-    rows = tree.contributions
-    assert rows[-1]["label"] == "Unattributed"
-    assert rows[-1]["path"] is None
-    assert rows[-1]["contribution"] == pytest.approx(-420)
-    assert sum(row["contribution"] for row in rows[1:]) == pytest.approx(rows[0]["change"])
-    assert rows[0]["change"] == pytest.approx(-21000)
+    rows = _main(drivers=PARTS).contributions
+    # The parts miss 75 a day before and 60 after.
+    _check_rows(rows[-1:], [(None, "Unattributed", 2100, 1680, -420, -420)])
+    assert sum(row["contribution"] for row in rows[1:]) == pytest.approx(-21000)
+
+    # A part with nothing after the switch counts as nothing there.
+    gap = TABLE.with_columns(
+        old_revenue=pl.when(pl.col("date") < SWITCH).then(pl.col("old_revenue"))
+    )
+    rows = _main(gap, drivers=PARTS).contributions
+    assert rows[2]["contribution"] is None
+    _check_rows(rows[-1:], [(None, "Unattributed", 2100, 43680, 41580, -8820)])
+
+    # Parts that add up, but for rounding, leave no row.
+    exact = TABLE.with_columns(revenue=0.3, new_revenue=0.1, old_revenue=0.2)
+    assert [row["label"] for row in _main(exact, drivers=PARTS).contributions][1:] == [
+        "New revenue",
+        "Old revenue",
+    ]
 
 
 def test_small_groups_are_summed_as_other():
@@ -210,19 +250,19 @@ def test_small_groups_are_summed_as_other():
             {
                 "date": START + timedelta(offset),
                 "market": f"m{i}",
-                "orders": 100 * (9 - i)
-                + (10 * (9 - i) if START + timedelta(offset) >= SWITCH else 0),
+                "orders": (110 if START + timedelta(offset) >= SWITCH else 100) * (9 - i),
             }
             for offset in range(DAYS)
             for i in range(1, 9)
         ]
     )
     tree = MetricTree(markets, metrics="orders", path=["market", "m8"])
-    labels = [row["label"] for row in tree.contributions]
-    paths = [row["path"] for row in tree.contributions]
+    rows = tree.contributions
+    labels = [row["label"] for row in rows]
     assert labels == ["Orders", "m1", "m2", "m3", "m4", "m5", "m8", "Other (2)"]
-    assert paths[-1] is None
-    assert paths[-2] == ["market", "m8"]
+    assert [row["path"] for row in rows[-2:]] == [["market", "m8"], None]
+    # m6 and m7 rose by 30 and 20 a day.
+    assert rows[-1]["contribution"] == pytest.approx(28 * 50)
 
 
 def test_the_shortest_call():
@@ -234,218 +274,195 @@ def test_the_shortest_call():
     tree.date_range = []
     assert tree.date_range == ["2026-06-08", "2026-07-05"]
 
-
-REFUSED = [
-    ({"drivers": {"revenue": ["sessions", "conversion_rate"]}}, "do not combine"),
-    ({"drivers": {"revenue": ["nope"]}}, "nope"),
-    ({"path": ["country"]}, "country"),
-    ({"path": ["platform", "tv"]}, "tv"),
-    ({"path": ["platform", "ios", "platform"]}, "platform"),
-    ({"metrics": "orders", "drivers": None, "metric": None, "path": ["drivers"]}, "drivers"),
-    (
-        {
-            "metrics": [Metric("product", formula="sessions * orders")],
-            "metric": None,
-            "drivers": None,
-            "path": ["platform"],
-        },
-        "product",
-    ),
-    ({"metrics": "orders", "drivers": None, "metric": None, "compare": "month"}, "compare"),
-]
+    alone = MetricTree(TABLE, metrics="orders", breakouts=[])
+    assert alone.path == []
+    assert len(_cards(alone.to_html())) == 1
 
 
-@pytest.mark.parametrize(("arguments", "text"), REFUSED)
-def test_bad_arguments_are_refused(arguments, text):
-    with pytest.raises(ValueError, match=text):
+def test_the_default_range_is_never_compared_by_whole_months():
+    start = date(2026, 1, 1)
+    days = [start + timedelta(i) for i in range((date(2027, 2, 28) - start).days + 1)]
+    table = pl.DataFrame({"date": days, "revenue": [float(i) for i in range(len(days))]})
+
+    def total(first: str, last: str) -> int:
+        low, high = ((date.fromisoformat(day) - start).days for day in (first, last))
+        return sum(range(low, high + 1))
+
+    tree = MetricTree(table, metrics="revenue")
+    default = ["2027-02-01", "2027-02-28"]  # a whole month
+    assert tree.date_range == default
+    # Compared by days, before and after `compare` is assigned.
+    for compare, first, last in (
+        ("previous", "2027-01-04", "2027-01-31"),
+        ("year", "2026-02-02", "2026-03-01"),
+        ("previous", "2027-01-04", "2027-01-31"),
+    ):
+        tree.compare = compare
+        assert tree.contributions[0]["before"] == total(first, last), compare
+        assert tree.date_range == default
+    # The same dates, chosen, are a month compared with the month before.
+    tree.date_range = default
+    assert tree.contributions[0]["before"] == total("2027-01-01", "2027-01-31")
+
+
+_WRONG_DRIVERS = (
+    "drivers of 'revenue' do not combine to it: multiplying or adding 'sessions' and "
+    "'conversion_rate' does not give revenue, and 'conversion_rate' is a ratio, so it cannot "
+    "be a part of a total"
+)
+_ONE_METRIC = {"metrics": "orders", "drivers": None, "metric": None}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"drivers": {"revenue": ["sessions", "conversion_rate"]}}, re.escape(_WRONG_DRIVERS)),
+        ({"drivers": {"revenue": ["nope"]}}, "'nope', which is not a metric"),
+        ({"path": ["country"]}, "split by 'country'"),
+        ({"path": ["platform", "tv"]}, "'tv' is not a value"),
+        ({"path": ["platform", "ios", "platform"]}, "'platform' twice"),
+        (_ONE_METRIC | {"path": ["drivers"]}, "by 'drivers': it has none"),
+        (
+            _ONE_METRIC
+            | {"metrics": Metric("product", formula="sessions * orders"), "path": ["platform"]},
+            "'product' cannot be split",
+        ),
+        (_ONE_METRIC | {"compare": "month"}, "compare must be"),
+        (_ONE_METRIC | {"labels": {"nope": "No"}}, "labels names 'nope'"),
+        (_ONE_METRIC | {"data": TABLE.with_columns(drivers="platform")}, "named 'drivers'"),
+        (_ONE_METRIC | {"data": TABLE.filter(pl.col("date") == START)}, "two periods"),
+    ],
+)
+def test_bad_arguments_are_refused(arguments, message):
+    with pytest.raises(ValueError, match=message):
         _main(**arguments)
-
-
-def test_a_breakout_named_drivers_is_refused():
-    table = TABLE.with_columns(drivers=pl.col("platform"))
-    with pytest.raises(ValueError, match="drivers"):
-        MetricTree(table, metrics="orders")
 
 
 def test_what_filtering_can_cause_falls_back_in_the_call_only():
     with pytest.warns(UserWarning, match="year"):
         tree = MetricTree(TABLE, metrics="orders", compare="year")
     assert tree.compare == "previous"
-    with pytest.warns(UserWarning, match="date_range"):
-        early = MetricTree(TABLE, metrics="orders", date_range=["2026-05-11", "2026-05-20"])
-    assert early.date_range == ["2026-06-08", "2026-07-05"]
-    with pytest.warns(UserWarning, match="date_range"):
-        late = MetricTree(TABLE, metrics="orders", date_range=["2026-08-01", "2026-08-28"])
-    assert late.date_range == ["2026-06-08", "2026-07-05"]
-    with pytest.raises(traitlets.TraitError):
+    for span in (["2026-05-11", "2026-05-20"], ["2026-08-01", "2026-08-28"]):
+        with pytest.warns(UserWarning, match="date_range"):
+            fallen = MetricTree(TABLE, metrics="orders", date_range=span)
+        assert fallen.date_range == ["2026-06-08", "2026-07-05"]
+        with pytest.raises(traitlets.TraitError, match="date_range"):
+            tree.date_range = span
+    with pytest.raises(traitlets.TraitError, match="year"):
         tree.compare = "year"
-    assert tree.compare == "previous"
-    with pytest.raises(traitlets.TraitError):
-        tree.date_range = ["2026-05-11", "2026-05-20"]
-    assert tree.date_range == ["2026-06-08", "2026-07-05"]
+    assert (tree.compare, tree.date_range) == ("previous", ["2026-06-08", "2026-07-05"])
 
 
 def test_assigning_a_metric_resets_the_path():
     tree = _main(path=PATH_IOS)
+    with pytest.raises(traitlets.TraitError, match="tv"):
+        tree.path = ["platform", "tv"]
+    assert tree.path == PATH_IOS
     tree.metric = "orders"
     assert tree.path == ["platform"]
-
-
-def test_a_table_with_one_period_is_refused():
-    one_day = TABLE.filter(pl.col("date") == START)
-    with pytest.raises(ValueError, match="two periods"):
-        MetricTree(one_day, metrics="orders")
-
-
-def test_a_constant_gap_between_parts_and_total_keeps_its_unattributed_row():
-    gap = pl.DataFrame(
-        [
-            {
-                "date": START + timedelta(offset),
-                "revenue": 105,
-                "new_revenue": 60,
-                "old_revenue": 40,
-            }
-            for offset in range(DAYS)
-        ]
-    )
-    tree = MetricTree(
-        gap,
-        metrics=[Metric("revenue", format="currency"), "new_revenue", "old_revenue"],
-        drivers={"revenue": ["new_revenue", "old_revenue"]},
-        metric="revenue",
-    )
-    unattributed = tree.contributions[-1]
-    assert unattributed["label"] == "Unattributed"
-    assert unattributed["before"] == pytest.approx(140)
-    assert unattributed["after"] == pytest.approx(140)
-    assert unattributed["contribution"] == pytest.approx(0)
-
-
-def test_the_default_range_is_not_read_back_as_a_chosen_one():
-    days = [date(2027, 1, 4) + timedelta(offset) for offset in range(56)]
-    table = pl.DataFrame({"date": days, "revenue": [float(day.day) for day in days]})
-    tree = MetricTree(table, metrics="revenue")
-    assert tree.date_range == ["2027-02-01", "2027-02-28"]
-    assert tree.to_html()
-    root = tree.contributions[0]
-    assert root["before"] == pytest.approx(sum(range(4, 32)))
-    assert root["after"] == pytest.approx(sum(range(1, 29)))
 
 
 def test_labels_and_headings():
     with pytest.warns(UserWarning, match="year"):
         tree = _main(path=PATH_IOS, compare="year")
-    html = tree.to_html()
-    assert "Revenue fell 20.0%" in html
-    assert "+0.51 pt" in html
-    assert "-$42.0k" in html
-    assert "8 Jun to 5 Jul 2026, compared with 11 May to 7 Jun 2026" in html
+    drawn = tree.to_html()
+    assert "Revenue fell 20.0%" in drawn
+    assert ">+0.51 pt<" in drawn
+    assert ">-$42.0k<" in drawn
+    assert ">8 Jun to 5 Jul 2026, compared with 11 May to 7 Jun 2026<" in drawn
+    # The value is there twice: in the card and in the chip its folded header shows.
+    assert _texts(_cards(drawn)[0]) == ["Revenue", "-20.0% from $105.0k", "$84.0k", "$84.0k"]
 
 
-def test_long_ranges():
+@pytest.mark.parametrize(
+    ("weekdays_only", "span", "points"),
+    [
+        (False, ["2026-03-31", "2026-06-29"], 26),  # 182 days
+        (True, ["2026-03-31", "2026-06-29"], 26),  # five rows are still a week
+        (False, ["2026-06-01", "2026-06-30"], 8),  # 61 days: the first five are left out
+        (False, [], 56),
+    ],
+)
+def test_long_ranges(weekdays_only, span, points):
     days = [date(2025, 12, 1) + timedelta(offset) for offset in range(212)]
+    if weekdays_only:
+        days = [day for day in days if day.weekday() < 5]
     long = pl.DataFrame({"date": days, "orders": [1] * len(days)})
-    june = MetricTree(long, metrics="orders", date_range=["2026-06-01", "2026-06-30"])
-    assert "(30 days against 31)" in june.to_html()
-    quarter = MetricTree(long, metrics="orders", date_range=["2026-03-31", "2026-06-29"])
-    assert len(quarter._cards()[0].series) == 26
-    default = MetricTree(long, metrics="orders")
-    assert len(default._cards()[0].series) == 56
+    drawn = MetricTree(long, metrics="orders", date_range=span).to_html()
+    assert _points(drawn) == points
+    assert ("(30 days against 31)" in drawn) == (span[:1] == ["2026-06-01"])
+
+
+def _colour_at(drawn: str, text: str) -> str:
+    """The colour set last before the text, of the two a card's title can have."""
+    start = drawn.index(f">{text}<")
+    found = [(drawn.rfind(colour, 0, start), colour) for colour in (_THEME.muted, _THEME.text)]
+    return max(found)[1]
 
 
 def test_html_is_complete_on_its_own():
-    html = _main(path=PATH_UK).to_html()
+    drawn = _main(path=PATH_UK).to_html()
     for text in ("<script", "<select", "<input", "<link", "src=", "@import", "url(http"):
-        assert text not in html
-    assert "&lt;b&gt;UK&lt;/b&gt;" in html
-    assert "<b>UK</b>" not in html
+        assert text not in drawn
+    assert "&lt;b&gt;UK&lt;/b&gt;" in drawn
+    assert "<b>UK</b>" not in drawn
     for chosen in ("Conversion rate", "&lt;b&gt;UK&lt;/b&gt;"):
-        assert _colour_at(html, chosen) != THEME.muted
+        assert _colour_at(drawn, chosen) == _THEME.text
     for dimmed in ("Sessions", "Order value", "US"):
-        assert _colour_at(html, dimmed) == THEME.muted
+        assert _colour_at(drawn, dimmed) == _THEME.muted
+    # The line to the followed card is in the text colour, its sibling's gray.
+    for label, colour in (("+$21.0k", _THEME.text), ("-$42.0k", _THEME.muted)):
+        assert re.search(rf'fill="{re.escape(colour)}"[^>]*>{re.escape(label)}<', drawn), label
     other = MetricTree(TABLE, metrics="orders", path=["platform", "ios"]).to_html()
-    ids = set(re.findall(r'\bid="([^"]*)"', html))
+    ids = set(re.findall(r'\bid="([^"]*)"', drawn))
     assert ids
     assert not ids & set(re.findall(r'\bid="([^"]*)"', other))
 
 
+def test_menus_lead_to_paths():
+    rate = ["drivers", "conversion_rate"]
+    cards = _cards(_main(path=[*rate, "platform"])._draw(menus=True))
+
+    def menu(card: str) -> tuple[list, list]:
+        options = re.findall(r'<option value="([^"]*)"( selected)?>', card)
+        paths = [json.loads(html.unescape(value)) for value, _ in options]
+        return paths, [path for path, (_, on) in zip(paths, options, strict=True) if on]
+
+    assert menu(cards[2]) == (
+        [rate, [*rate, "platform"], [*rate, "market"]],
+        [[*rate, "platform"]],
+    )
+    off = ["drivers", "sessions"]
+    assert menu(cards[1]) == ([off, [*off, "platform"], [*off, "market"]], [off])
+
+
 def test_cards_without_numbers_still_draw():
-    # A market with orders after the switch only has nothing in the earlier window.
-    new = [
-        {
-            "date": START + timedelta(offset),
-            "platform": "ios",
-            "market": "NEW",
-            "sessions": 0,
-            "orders": 5,
-            "revenue": 50,
-            "new_revenue": 50,
-            "old_revenue": 0,
-        }
-        for offset in range(DAYS)
-        if START + timedelta(offset) >= SWITCH
-    ]
-    with_new = pl.concat([TABLE, pl.DataFrame(new, schema=TABLE.schema)])
-    tree = MetricTree(
-        with_new,
-        metrics=METRICS,
-        drivers=DRIVERS,
-        metric="revenue",
-        path=["drivers", "sessions", "market", "NEW"],
-    )
-    row = next(row for row in tree.contributions if row["label"] == "NEW")
-    assert row["before"] is None
-    assert "–" in tree.to_html()
+    # A market that starts after the switch has no earlier value: a value and no change.
+    new = _with_market("NEW", SWITCH, orders=5, revenue=50)
+    drawn = _main(new, path=["market", "NEW"]).to_html()
+    card = next(card for card in _cards(drawn) if ">NEW<" in card)
+    assert _texts(card) == ["NEW", "$1.4k", "$1.4k"]
 
-    # A group with orders but no sessions has no rate, and its card shows a dash.
-    ghost = [
-        {
-            "date": START + timedelta(offset),
-            "platform": "ios",
-            "market": "GHOST",
-            "sessions": None,
-            "orders": 2,
-            "revenue": 100,
-            "new_revenue": 0,
-            "old_revenue": 100,
-        }
-        for offset in range(DAYS)
-    ]
-    with_ghost = pl.concat([TABLE, pl.DataFrame(ghost, schema=TABLE.schema)])
-    tree = MetricTree(
-        with_ghost,
-        metrics=METRICS,
-        drivers=DRIVERS,
-        metric="revenue",
-        path=["drivers", "conversion_rate", "market"],
-    )
-    ghost_row = next(row for row in tree.contributions if row["label"] == "GHOST")
-    assert ghost_row["before"] is None
-    assert ghost_row["contribution"] is not None
-    assert "–" in tree.to_html()
+    # Orders but no sessions at all: no rate, so the card shows a dash.
+    ghost = _with_market("GHOST", orders=2, revenue=100)
+    tree = _main(ghost, path=["drivers", "conversion_rate", "market"])
+    card = next(card for card in _cards(tree.to_html()) if ">GHOST<" in card)
+    assert _texts(card) == ["GHOST", "–"]
+    row = next(row for row in tree.contributions if row["label"] == "GHOST")
+    assert row["contribution"] is not None
 
-    # A long group name does not change the width of its card.
-    long_name = "x" * 200
-    longer = [
-        {
-            "date": START + timedelta(offset),
-            "platform": "ios",
-            "market": long_name,
-            "sessions": 10,
-            "orders": 1,
-            "revenue": 20,
-            "new_revenue": 20,
-            "old_revenue": 0,
-        }
-        for offset in range(DAYS)
+    # Nor is a change from below zero a percentage.
+    lost = _main(metrics=Metric("lost", formula="orders - sessions"), drivers=None, metric=None)
+    drawn = lost.to_html()
+    assert ">Lost</div>" in drawn
+    assert " from " not in _cards(drawn)[0]
+
+    # A long group name does not widen its card or the tree.
+    widths = [
+        re.findall(
+            r"width:(\d+)px",
+            _main(_with_market(name, orders=1, revenue=20), path=["market"]).to_html(),
+        )
+        for name in ("x", "x" * 200)
     ]
-    with_long = pl.concat([TABLE, pl.DataFrame(longer, schema=TABLE.schema)])
-    wide = MetricTree(
-        with_long,
-        metrics=METRICS,
-        drivers=DRIVERS,
-        metric="revenue",
-        path=["drivers", "conversion_rate", "market"],
-    ).to_html()
-    assert wide.count("width:190px") == _main(path=PATH_UK).to_html().count("width:190px") > 0
+    assert widths[0] == widths[1]
