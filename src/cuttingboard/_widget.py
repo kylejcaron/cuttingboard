@@ -241,6 +241,20 @@ def _metric_list(metrics: Sequence[str | Metric]) -> list[Metric]:
     return listed
 
 
+def _summed(data: Any, arguments: Mapping[str, Any]) -> tuple[list[Metric], Cube, list[str]]:
+    """Sum the table for the metrics asked for, and list the columns they read."""
+    metrics = _metric_list(arguments["metrics"])
+    components = list(dict.fromkeys(c for metric in metrics for c in metric.components))
+    time, breakouts = arguments["time"], arguments["breakouts"]
+    cube = Cube(data, time=time, breakouts=breakouts, components=components)
+    columns = nw.from_native(data, eager_only=True).columns
+    names = dict.fromkeys([*(metric.name for metric in metrics), *columns])
+    unknown = [name for name in arguments["labels"] if name not in names]
+    if unknown:
+        raise ValueError(f"labels names {_options(unknown)}; it may name {_options(list(names))}")
+    return metrics, cube, components
+
+
 def _label(name: str, labels: Mapping[str, str]) -> str:
     """Return the label in `labels`, or else the name with its first letter capitalised."""
     if name in labels:
@@ -487,18 +501,9 @@ class CuttingBoard(anywidget.AnyWidget):
                 "show_settings": show_settings,
             },
         )
-        metrics = _metric_list(settings.pop("metrics"))
-        time, breakouts, labels = (settings.pop(name) for name in ("time", "breakouts", "labels"))
-        components = list(dict.fromkeys(c for metric in metrics for c in metric.components))
-        cube = Cube(data, time=time, breakouts=breakouts, components=components)
-        columns_of_data = nw.from_native(data, eager_only=True).columns
-        names = dict.fromkeys([*(metric.name for metric in metrics), *columns_of_data])
-        unknown = [name for name in labels if name not in names]
-        if unknown:
-            raise ValueError(
-                f"labels names {_options(unknown)}; it may name {_options(list(names))}"
-            )
-        spec = _build_spec(cube, metrics, components, labels)
+        metrics, cube, components = _summed(data, settings)
+        spec = _build_spec(cube, metrics, components, settings["labels"])
+        settings = {name: value for name, value in settings.items() if name not in _ARGUMENTS}
 
         if settings["grain"] is None:
             settings["grain"] = cube.grains[0]

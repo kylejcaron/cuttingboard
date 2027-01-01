@@ -122,17 +122,11 @@ one. Every choice a reader can make is a setting that can be assigned and read b
 
 ### Windows
 
-Two windows of dates are compared. Only the table's dates and the range decide them, never which
-range was chosen or how, so a default range read back and assigned again means the same.
-
-- The default is the last 28 days, 4 weeks or 3 months, or half the table if that is shorter.
-- `"previous"` is the same number of days before; for a range of whole calendar months, the whole
-  months before, if the table holds them. `"year"` is 364 days earlier, which keeps weekdays in step,
-  or the same months a year earlier for whole months.
-- A daily range that runs past the last day ends there: half of June against all of May would read
-  as a fall. Days missing at either end do not count if they fall on weekdays the table does not
-  usually have rows on.
-- Weekly and monthly tables use their own periods, whole.
+The README lists [the two windows](../../README.md#tree-settings). Only the table's dates and the range
+decide them, never how the range was chosen, so a default range read back and assigned again means the
+same. A daily range that runs past the last day ends there: half of June against all of May would read
+as a fall. Days missing at either end do not count if they fall on weekdays the table does not usually
+have rows on.
 
 ### Contributions
 
@@ -279,23 +273,10 @@ _request  {id: 3, picks: [{path: ["drivers", "conversion_rate", "platform"]}]}  
 _refusal  {id: 3, reason: ""}                        # why picks were refused; empty if none was
 ```
 
-```mermaid
-sequenceDiagram
-    participant R as Reader
-    participant B as Browser
-    participant P as Python
-    R->>B: picks "Platform" on the Conversion rate card
-    B->>P: _request: picks
-    P->>P: checks it, sums, draws
-    P->>B: path, _view, _refusal
-    B->>R: redraws
-```
-
 - A pick is a dict of some of `metric`, `path`, `date_range` and `compare`. Python applies the
   picks of a request in order, each checked against what the ones before left. A refused pick
   changes nothing and does not stop the next; the reason joins the reasons of the refused ones, each
-  once. Anything malformed is refused the same way. A metric picked without a path gets its default
-  path.
+  once. A metric picked without a path gets its default path.
 - `_view` is rebuilt once per change of Python's or per request, however many picks it holds.
 - The browser sends a pick of a menu at once, and dates 600 ms after the last edit of either
   field, once both are set and in order; a pick made before that takes the waiting dates along.

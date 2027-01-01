@@ -316,18 +316,6 @@
 
 /* The controls above a metric tree. */
 .cb-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin-bottom: 12px; }
-.cb .cb-tree-field { display: flex; flex-direction: column; gap: 4px; margin: 0; font-weight: 400; }
-.cb .cb-tree-field > span { color: var(--cb-muted); font-size: 12px; }
-.cb .cb-tree-field select,
-.cb .cb-tree-field input {
-  box-sizing: border-box;
-  height: 30px;
-  margin: 0;
-  padding: 0 8px;
-  border: 1px solid var(--cb-border);
-  border-radius: 6px;
-  background: var(--cb-bg);
-  color: inherit;
-  font: inherit;
-}
+.cb .cb-tree-field { display: flex; flex-direction: column; margin: 0; font-weight: 400; }
+.cb .cb-tree-field > .cb-select { margin: 0; border: 1px solid var(--cb-border); color: inherit; font: inherit; }
 .cb-reason { margin: 0 0 12px; font-weight: 600; }

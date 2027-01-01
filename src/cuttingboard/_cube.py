@@ -332,48 +332,31 @@ class Cube:
         return {"by": placed, "columns": list(columns), "grains": grains}
 
     def branch(
-        self, columns: Sequence[str], where: Mapping[str, str], by: str | None
+        self, where: Mapping[str, str], by: str | None
     ) -> dict[str | None, dict[str, list[float | None]]]:
         """Sum the rows with the given breakout values, at the table's own grain.
 
-        Parameters
-        ----------
-        columns
-            Measure columns to sum.
-        where
-            The value each of these breakouts must have, as text, as `breakouts` lists it.
-        by
-            A breakout whose values are kept apart, or None to sum them all.
-
-        Returns
-        -------
-        dict
-            For each value of `by` that has rows, or for None without `by`, one list per
-            column with one sum for each of `periods`. None as a sum is a gap.
+        Gives, for each value of `by`, or for None without `by`, one list per measure column
+        with one sum for each of `periods`. None as a sum is a gap.
         """
         codes = {name: f"b{i}" for i, name in enumerate(self.breakouts)}
-        indices = [self._components.index(column) for column in columns]
+        columns = self._components
         grain = self.grains[0]
         position = {day: i for i, day in enumerate(self._periods[grain])}
         frame = self._frame
         if where:
             frame = frame.filter(*[nw.col(codes[name]) == value for name, value in where.items()])
         keys = [grain] if by is None else [grain, codes[by]]
-        sums = [f"{p}{j}" for p in "mn" for j in indices]
+        sums = [f"{p}{j}" for p in "mn" for j in range(len(columns))]
         summed = frame.group_by(keys).agg(nw.col(*sums).sum())
-
-        def gaps() -> dict[str, list[float | None]]:
-            return {column: [None] * len(position) for column in columns}
-
-        found: dict[str | None, dict[str, list[float | None]]] = {}
-        if by is None:
-            found[None] = gaps()
+        found: dict[str | None, dict[str, list[float | None]]] = {
+            value: {column: [None] * len(position) for column in columns}
+            for value in ([None] if by is None else self.breakouts[by])
+        }
         for row in zip(*[summed[name].to_list() for name in (*keys, *sums)], strict=True):
             value = None if by is None else row[1]
-            if value not in found:
-                found[value] = gaps()
             day = position[row[0]]
             numbers = row[len(keys) :]
             for j, column in enumerate(columns):
-                found[value][column][day] = _total(numbers[j], numbers[len(indices) + j])
+                found[value][column][day] = _total(numbers[j], numbers[len(columns) + j])
         return found

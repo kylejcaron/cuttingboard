@@ -15,7 +15,6 @@ from functools import partial
 from typing import Any, Final, Literal
 
 import anywidget
-import narwhals as nw
 import traitlets
 from coeftable.cards import Card, CardAppearance, SelectControl, TextBlock, Trend
 from coeftable.cards import Metric as Headline
@@ -41,8 +40,8 @@ from cuttingboard._widget import (
     _is_range,
     _label,
     _listed,
-    _metric_list,
     _options,
+    _summed,
     _typed,
 )
 
@@ -72,19 +71,8 @@ class _Table:
     cube: Cube
     measures: dict[str, Metric]  # the metrics, then the columns they read
     drivers: dict[str, tuple[list[str], Literal["add", "multiply", "parts"], tuple[int, ...]]]
-    columns: list[str]
     labels: dict[str, str]
     declared: list[str]  # the names of the caller's metrics
-
-
-@dataclass(frozen=True)
-class _Plan:
-    """The settings of a tree, worked out against its table."""
-
-    metric: str
-    steps: list[tuple[str, str | None]]  # each split of the path and the child followed
-    before: Span
-    after: Span
 
 
 @dataclass
@@ -131,48 +119,26 @@ class _Node:
         }
 
 
-def _listing(names: Sequence[str]) -> str:
-    """Write names as "'a', 'b' and 'c'"."""
-    *rest, last = [repr(name) for name in names]
-    return f"{', '.join(rest)} and {last}" if rest else last
-
-
-def _read(
-    data: Any,
-    metrics: list[Metric],
-    drivers: dict[str, list[str]],
-    time: str,
-    breakouts: list[str] | None,
-    labels: dict[str, str],
-) -> _Table:
+def _read(data: Any, arguments: Mapping[str, Any]) -> _Table:
     """Sum the table and check that its drivers combine to their metrics."""
-    columns = list(dict.fromkeys(column for metric in metrics for column in metric.components))
-    cube = Cube(data, time=time, breakouts=breakouts, components=columns)
+    metrics, cube, columns = _summed(data, arguments)
     if len(cube.periods) < 2:
         raise ValueError("the table needs at least two periods to compare")
     if "drivers" in cube.breakouts:
         raise ValueError("a breakout cannot be named 'drivers': rename the column")
-    known = dict.fromkeys(
-        [*(metric.name for metric in metrics), *nw.from_native(data, eager_only=True).columns]
-    )
-    if unknown := [name for name in labels if name not in known]:
-        raise ValueError(f"labels names {_options(unknown)}; it may name {_options(list(known))}")
     measures = {metric.name: metric for metric in metrics}
     for column in columns:
         measures.setdefault(column, Metric(column))
 
     combined = {}
-    for name, names in drivers.items():
-        if not names:
-            raise ValueError(f"drivers of {name!r} names none: give one or more, or leave it out")
-        if len(set(names)) < len(names):
-            raise ValueError(f"drivers of {name!r} names one of them twice: {_options(names)}")
-        for one in (name, *names):
-            if one not in measures:
-                raise ValueError(
-                    f"drivers names {one!r}, which is not a metric or a column a formula uses: "
-                    f"{_options(list(measures))}"
-                )
+    for name, names in arguments["drivers"].items():
+        if not names or len(set(names)) < len(names):
+            raise ValueError(f"drivers of {name!r} must be names, each once; got {names!r}")
+        if unknown := [one for one in (name, *names) if one not in measures]:
+            raise ValueError(
+                f"drivers names {_options(unknown)}, which is not a metric or a column a formula "
+                f"uses: {_options(list(measures))}"
+            )
         found = driver_kind(measures[name].tree, [measures[one].tree for one in names])
         if found is None:
             # Parts that all add up would have been accepted, so one of these does not.
@@ -189,11 +155,11 @@ def _read(
             effect = "it has no parts" if culprit == name else "it cannot be a part of a total"
             raise ValueError(
                 f"drivers of {name!r} do not combine to it: multiplying or adding "
-                f"{_listing(names)} does not give {name}, and {culprit!r} {why}, so {effect}"
+                f"{_options(names)} does not give {name}, and {culprit!r} {why}, so {effect}"
             )
         combined[name] = (names, *found)
     declared = [metric.name for metric in metrics]
-    return _Table(cube, measures, combined, columns, labels, declared)
+    return _Table(cube, measures, combined, arguments["labels"], declared)
 
 
 def _default_path(table: _Table, metric: str) -> list[str]:
@@ -211,34 +177,28 @@ def _steps(path: Sequence[str]) -> list[tuple[str, str | None]]:
 
 def _check_path(table: _Table, metric: str, path: Sequence[str]) -> None:
     breakouts = table.cube.breakouts
-    used: set[str] = set()
     for split, child in _steps(path):
         if split == "drivers":
             if metric not in table.drivers:
                 raise ValueError(f"path cannot split {metric!r} by 'drivers': it has none")
             names = table.drivers[metric][0]
-            if child is None:
-                continue
-            if child not in names:
-                raise ValueError(f"{child!r} is not a driver of {metric!r}: {_options(names)}")
-            metric = child
-            continue
-        if split not in breakouts:
+        elif split not in breakouts:
             raise ValueError(
                 f"path cannot split by {split!r}: {_options(['drivers', *breakouts])}"
             )
-        if split in used:
+        elif path[::2].count(split) > 1:
             raise ValueError(f"path splits by {split!r} twice; each breakout can split once")
-        if group_kind(table.measures[metric].tree) is None:
+        elif group_kind(table.measures[metric].tree) is None:
             raise ValueError(
                 f"{metric!r} cannot be split by a breakout: it neither adds up across groups "
                 "nor is a ratio (write a ratio as one division)"
             )
-        if child is not None and child not in breakouts[split]:
-            raise ValueError(
-                f"{child!r} is not a value of {split!r}: {_options(breakouts[split])}"
-            )
-        used.add(split)
+        else:
+            names = breakouts[split]
+        if child is not None and child not in names:
+            raise ValueError(f"{child!r} cannot follow {split!r} in path: {_options(names)}")
+        if child is not None and split == "drivers":
+            metric = child
 
 
 def _windows(table: _Table, span: list[str], compare: str) -> tuple[Span, Span] | None:
@@ -246,53 +206,27 @@ def _windows(table: _Table, span: list[str], compare: str) -> tuple[Span, Span] 
     return windows(table.cube.periods, table.cube.grains[0], chosen, compare)
 
 
-def _outside(table: _Table, span: list[str]) -> bool:
-    first, last = table.cube.dates
-    return span[0] > last or span[1] < first
+def check_tree_settings(settings: Mapping[str, Any], table: _Table) -> tuple[Span, Span]:
+    """Check the settings of a metric tree together, and give the two windows they compare.
 
-
-def _empty(table: _Table, span: list[str]) -> bool:
-    """Whether the span overlaps no period of the table."""
-    start, end = map(date.fromisoformat, span)
-    return not any(first <= end and last >= start for first, last in table.cube.periods)
-
-
-def check_tree_settings(settings: Mapping[str, Any], table: _Table) -> _Plan:
-    """Check the settings of a metric tree together and work out what they draw.
-
-    Parameters
-    ----------
-    settings
-        ``metric``, ``path``, ``date_range`` and ``compare``; a date range of ``[]`` is
-        the default one.
-    table
-        What the data offers.
-
-    Returns
-    -------
-    _Plan
-        The steps of the path, and the two windows compared.
-
-    Raises
-    ------
-    ValueError
-        Naming what is allowed instead.
+    Raises ValueError, naming what is allowed instead. A date range of ``[]`` is the default one.
     """
     metric, span, compare = settings["metric"], settings["date_range"], settings["compare"]
     if metric not in table.measures:
         raise ValueError(f"metric must be one of {_options(list(table.measures))}; got {metric!r}")
     if compare not in ("previous", "year"):
         raise ValueError(f"compare must be 'previous' or 'year'; got {compare!r}")
-    if span and not (_is_range(span) and not _outside(table, span)):
-        first, last = table.cube.dates
-        raise ValueError(
-            f"date_range must be [] or a start and end date that overlap {first} to {last}; "
-            f"got {span!r}"
-        )
+    if span and not _is_range(span):
+        raise ValueError(f"date_range must be [] or a start and end date, in order; got {span!r}")
     found = _windows(table, span, compare)
     if found is None:
-        if span and table.cube.grains[0] != "day" and _empty(table, span):
-            raise ValueError(f"date_range={span!r} holds none of the table's dates")
+        first, last = table.cube.dates
+        if span and not any(
+            str(a) <= span[1] and str(b) >= span[0] for a, b in table.cube.periods
+        ):
+            raise ValueError(
+                f"date_range={span!r} holds none of the table's dates, {first} to {last}"
+            )
         if compare == "year":
             raise ValueError(
                 "compare='year' needs data a year before the range, which the table does not "
@@ -300,27 +234,23 @@ def check_tree_settings(settings: Mapping[str, Any], table: _Table) -> _Plan:
             )
         raise ValueError(f"date_range={span!r} has no window of the same length before it")
     _check_path(table, metric, settings["path"])
-    return _Plan(metric, _steps(settings["path"]), *found)
+    return found
 
 
 def _fall_back(table: _Table, span: list[str], compare: str) -> tuple[list[str], str]:
     """Replace, with a warning, a range or comparison that filtering the table can cause."""
-    if _is_range(span) and (
-        _outside(table, span)
-        or (_windows(table, span, compare) or _windows(table, span, "previous")) is None
-    ):
+    if span and not _is_range(span):
+        return span, compare  # which is then refused
+    if (_windows(table, span, compare) or _windows(table, span, "previous")) is None:
         warnings.warn(
             f"date_range={span!r} holds none of the table's dates or has no window before "
             "them; using the default range",
             stacklevel=3,
         )
         span = []
-    if compare == "year" and (not span or _is_range(span)):
-        if _windows(table, span, compare) is None:
-            warnings.warn(
-                "compare='year' has no data a year earlier; using 'previous'", stacklevel=3
-            )
-            compare = "previous"
+    if compare == "year" and _windows(table, span, compare) is None:
+        warnings.warn("compare='year' has no data a year earlier; using 'previous'", stacklevel=3)
+        compare = "previous"
     return span, compare
 
 
@@ -341,18 +271,15 @@ def _within(periods: list[Span], span: Span) -> list[int]:
     return [k for k, (first, last) in enumerate(periods) if first >= span[0] and last <= span[1]]
 
 
-def _points(periods: list[Span], grain: str, plan: _Plan) -> list[list[int]]:
+def _points(periods: list[Span], grain: str, start: date, end: date) -> list[list[int]]:
     """List the periods summed by each point of the small charts."""
-    start, end = plan.before[0], plan.after[1]
-    inside = _within(periods, (start, end))
     days = (end - start).days + 1
     if grain != "day" or days <= _LONG:
-        return [[k] for k in inside]
-    weeks: list[list[int]] = [[] for _ in range(days // 7)]  # a shorter first week is left out
-    for k in inside:
-        ago = (end - periods[k][0]) // timedelta(7)
-        if ago < len(weeks):
-            weeks[-1 - ago].append(k)
+        return [[k] for k in _within(periods, (start, end))]
+    weeks: list[list[int]] = [[] for _ in range(days // 7)]
+    start += timedelta(days % 7)  # a shorter first week is left out
+    for k in _within(periods, (start, end)):
+        weeks[(periods[k][0] - start).days // 7].append(k)
     return weeks
 
 
@@ -360,11 +287,13 @@ def _sums(pile: Pile, indices: list[int]) -> Values:
     return {column: _total([values[k] for k in indices]) for column, values in pile.items()}
 
 
-def _build(table: _Table, plan: _Plan) -> list[_Node]:
+def _build(
+    table: _Table, metric: str, path: Sequence[str], before: Span, after: Span
+) -> list[_Node]:
     """Walk the path into its cards: the top one, then the children of each split."""
     cube = table.cube
     periods = cube.periods
-    windowed = (_within(periods, plan.before), _within(periods, plan.after))
+    windowed = (_within(periods, before), _within(periods, after))
 
     def node(
         label: str,
@@ -399,30 +328,19 @@ def _build(table: _Table, plan: _Plan) -> list[_Node]:
             return _rest(whole, [work_out(tree, values) for tree in trees], whole or 0)
 
         rest = node("Unattributed", parent.metric, None, parent.pile, left_over)
-        before, after = parent.before, parent.after
-        if before is not None and after is not None:
-            rest.contribution = _rest(after - before, found, max(abs(before), abs(after)))
-        form = table.measures[parent.metric].format
-        reads = (format_value(rest.after, form), format_contribution(rest.contribution, form))
-        if reads != (format_value(0, form), format_contribution(0, form)):
-            cards.append(rest)
-        return cards
+        size = max(abs(parent.before or 0), abs(parent.after or 0))
+        rest.contribution = _rest(parent.change, found, size)
+        return cards if rest.after == rest.contribution == 0 else [*cards, rest]
 
     def groups(
         parent: _Node, path: list[str], where: dict[str, str], child: str | None
     ) -> list[_Node]:
         split = path[-1]
-        piles = cube.branch(table.columns, where, split)
-        gap: Pile = {column: [None] * len(periods) for column in table.columns}
+        piles = cube.branch(where, split)
         cards = []
         for value in cube.breakouts[split]:
-            card = node(
-                value or "(empty)",
-                parent.metric,
-                [*path, value],
-                piles.get(value, gap),
-                parent.figure,
-            )
+            label = value or "(empty)"
+            card = node(label, parent.metric, [*path, value], piles[value], parent.figure)
             # A value with nothing in either window is not a group of this card.
             if value == child or any(x is not None for side in card.sums for x in side.values()):
                 cards.append(card)
@@ -432,52 +350,40 @@ def _build(table: _Table, plan: _Plan) -> list[_Node]:
         for card, contribution in zip(cards, found, strict=True):
             card.contribution = contribution
         cards.sort(key=lambda card: -abs(card.contribution or 0))
-        shown, rest = [], []
-        for rank, card in enumerate(cards):
-            drawn = rank < _TOP or (card.path is not None and card.path[-1] == child)
-            (shown if drawn else rest).append(card)
+        shown = cards[:_TOP] + [card for card in cards[_TOP:] if card.path == [*path, child]]
+        rest = [card for card in cards[_TOP:] if card.path != [*path, child]]
         if rest:
             pile = {
                 column: [
                     _total(sums) for sums in zip(*(c.pile[column] for c in rest), strict=True)
                 ]
-                for column in table.columns
+                for column in parent.pile
             }
             other = node(f"Other ({len(rest)})", parent.metric, None, pile, parent.figure)
             other.contribution = _total([card.contribution for card in rest])
             shown.append(other)
         return shown
 
-    top = node(
-        _label(plan.metric, table.labels),
-        plan.metric,
-        [],
-        cube.branch(table.columns, {}, None)[None],
-    )
+    top = node(_label(metric, table.labels), metric, [], cube.branch({}, None)[None])
     nodes, at, where = [top], 0, {}
-    for split, child in plan.steps:
+    for split, child in _steps(path):
         parent = nodes[at]
         parent.split = split
-        path = [*(parent.path or []), split]
+        here = [*(parent.path or []), split]
         if split == "drivers":
-            cards = drivers(parent, path)
+            cards = drivers(parent, here)
         else:
-            cards = groups(parent, path, where, child)
+            cards = groups(parent, here, where, child)
         for card in cards:
             card.parent = at
+            card.dimmed = child is not None and card.path != [*here, child]
         nodes += cards
-        if child is None:
-            break
-        followed = [*path, child]
-        for i in range(len(nodes) - len(cards), len(nodes)):
-            if nodes[i].path == followed:
-                at = i
-            else:
-                nodes[i].dimmed = True
-        if split != "drivers":
-            where = {**where, split: child}
+        if child is not None:
+            at = next(i for i, card in enumerate(nodes) if card.path == [*here, child])
+            if split != "drivers":
+                where = where | {split: child}
 
-    points = _points(periods, cube.grains[0], plan)
+    points = _points(periods, cube.grains[0], before[0], after[1])
     for card in nodes:
         card.series = [card.figure(_sums(card.pile, indices)) for indices in points]
     return nodes
@@ -552,10 +458,10 @@ def _dates(span: Span) -> str:
     )
 
 
-def _subtitle(plan: _Plan) -> str:
-    text = f"{_dates(plan.after)}, compared with {_dates(plan.before)}"
-    after, before = ((last - first).days + 1 for first, last in (plan.after, plan.before))
-    return text if after == before else f"{text} ({after} days against {before})"
+def _subtitle(before: Span, after: Span) -> str:
+    text = f"{_dates(after)}, compared with {_dates(before)}"
+    days, earlier = ((last - first).days + 1 for first, last in (after, before))
+    return text if days == earlier else f"{text} ({days} days against {earlier})"
 
 
 class MetricTree(anywidget.AnyWidget):
@@ -630,7 +536,7 @@ class MetricTree(anywidget.AnyWidget):
 
     # what the browser shows, what it asks for and what became of that
     _view = traitlets.Dict().tag(sync=True)
-    _request = traitlets.Any().tag(sync=True)  # anything, so that nonsense is answered
+    _request = traitlets.Dict(allow_none=True, default_value=None).tag(sync=True)
     _refusal = traitlets.Dict().tag(sync=True)
     metric = traitlets.Unicode().tag(sync=True)
     path = traitlets.List(traitlets.Unicode()).tag(sync=True)
@@ -674,14 +580,7 @@ class MetricTree(anywidget.AnyWidget):
         given = {"metric": metric, "path": None if path is None else _listed(path)}
         arguments |= {name: value for name, value in given.items() if value is not None}
         typed = _typed(self, arguments)
-        table = _read(
-            data,
-            _metric_list(typed["metrics"]),
-            typed["drivers"],
-            typed["time"],
-            typed["breakouts"],
-            typed["labels"],
-        )
+        table = _read(data, typed)
         metric = typed.get("metric", next(iter(table.measures)))
         span, compare = _fall_back(table, typed["date_range"], typed["compare"])
         settings = {
@@ -708,12 +607,12 @@ class MetricTree(anywidget.AnyWidget):
         if name == "metric":
             settings["path"] = []  # a new metric resets the path
         try:
-            plan = check_tree_settings(settings, self._table)
+            _, after = check_tree_settings(settings, self._table)
         except ValueError as error:
             # Only TraitError makes traitlets roll back a batch of changes.
             raise traitlets.TraitError(str(error)) from None
         # The range reads back as the dates it stands for, also when given as [].
-        return [day.isoformat() for day in plan.after] if name == "date_range" else value
+        return [day.isoformat() for day in after] if name == "date_range" else value
 
     def _settings(self) -> dict[str, Any]:
         return {name: getattr(self, name) for name in _CHECKED}
@@ -739,20 +638,13 @@ class MetricTree(anywidget.AnyWidget):
 
     def _answer(self, change: Any) -> None:
         """Apply a request's picks in order, and say in `_refusal` what became of them."""
-        request = change["new"]
-        number, picks = None, None
-        if isinstance(request, Mapping):
-            number, picks = request.get("id"), request.get("picks")
-        reasons = []
-        if not isinstance(picks, list):
-            reasons.append(f"a request holds a list of picks; got {request!r}")
-            picks = []
+        request, reasons = change["new"], []
         self._applying = True
         try:
             # The browser sends a pick again, with all that came after it, until it is
             # answered. Applying them in the same order ends where it did before, so a
             # metric picked again cannot undo a path picked after it: that path follows.
-            for pick in picks:
+            for pick in request["picks"]:
                 try:
                     self._apply(pick)
                 except ValueError as error:
@@ -760,13 +652,11 @@ class MetricTree(anywidget.AnyWidget):
         finally:
             self._applying = False
         self._redraw()
-        self._refusal = {"id": number, "reason": "; ".join(dict.fromkeys(reasons))}
+        self._refusal = {"id": request["id"], "reason": "; ".join(dict.fromkeys(reasons))}
 
-    def _apply(self, pick: Any) -> None:
+    def _apply(self, pick: dict[str, Any]) -> None:
         """Check the settings a pick would give, then set them as one change."""
-        if not isinstance(pick, Mapping) or not set(pick) <= set(_CHECKED):
-            raise ValueError(f"a pick holds some of {_options(_CHECKED)}; got {pick!r}")
-        changes = _typed(self, dict(pick))
+        changes = _typed(self, pick)
         if "metric" in changes and "path" not in changes:
             changes["path"] = _default_path(self._table, changes["metric"])
         check_tree_settings(self._settings() | changes, self._table)
@@ -775,9 +665,9 @@ class MetricTree(anywidget.AnyWidget):
             for name in sorted(changes, key=lambda name: name != "metric"):
                 setattr(self, name, changes[name])
 
-    def _nodes(self) -> tuple[_Plan, list[_Node]]:
-        plan = check_tree_settings(self._settings(), self._table)
-        return plan, _build(self._table, plan)
+    def _nodes(self) -> tuple[tuple[Span, Span], list[_Node]]:
+        spans = check_tree_settings(self._settings(), self._table)
+        return spans, _build(self._table, self.metric, self.path, *spans)
 
     @property
     def contributions(self) -> list[dict[str, Any]]:
@@ -803,27 +693,20 @@ class MetricTree(anywidget.AnyWidget):
 
     def _draw(self, menus: bool) -> str:
         """Draw the tree, with the "Split by" menus of the live view if `menus`."""
-        plan, nodes = self._nodes()
+        spans, nodes = self._nodes()
         title = self.title or _title(nodes[0])
-        subtitle = self.subtitle or _subtitle(plan)
+        subtitle = self.subtitle or _subtitle(*spans)
         wires = []
         for i, node in enumerate(nodes):
             if node.parent is None:
                 continue
-            form = self._table.measures[nodes[node.parent].metric].format
-            label = (
-                None if node.contribution is None else format_contribution(node.contribution, form)
-            )
-            colour = _THEME.muted if node.dimmed else _THEME.text
-            wires.append(
-                Wire(
-                    id=f"w{i}",
-                    src=f"n{node.parent}",
-                    dst=f"n{i}",
-                    label=label,
-                    label_color=None if label is None else colour,
-                )
-            )
+            label = colour = None
+            if node.contribution is not None:
+                form = self._table.measures[nodes[node.parent].metric].format
+                label = format_contribution(node.contribution, form)
+                colour = _THEME.muted if node.dimmed else _THEME.text
+            wire = Wire(f"w{i}", f"n{node.parent}", f"n{i}", label=label, label_color=colour)
+            wires.append(wire)
         # Ids that differ between trees, so that two on one page do not share any.
         cards = [
             (node.row(), self._table.measures[node.metric].format, node.series) for node in nodes

@@ -112,8 +112,8 @@ def test_a_branch_sums_the_rows_of_its_values(make):
     days, platforms, markets, orders = (list(column) for column in zip(*rows, strict=True))
     cube = _cube(make({"date": days, "platform": platforms, "market": markets, "orders": orders}))
 
-    assert cube.branch(["orders"], {}, None) == {None: {"orders": [15, 15]}}
-    assert cube.branch(["orders"], {"platform": "ios"}, "market") == {
+    assert cube.branch({}, None) == {None: {"orders": [15, 15]}}
+    assert cube.branch({"platform": "ios"}, "market") == {
         "US": {"orders": [1, 1]},
         "UK": {"orders": [2, 2]},
     }

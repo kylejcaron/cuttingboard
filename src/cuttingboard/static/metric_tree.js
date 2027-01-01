@@ -17,9 +17,13 @@ const options = (pairs) => pairs.map(([value, text]) => make("option", { value }
 function render({ model, el }) {
   const metric = make("select");
   const compare = make("select", {}, ...options(COMPARISONS));
-  const from = make("input", { type: "date" });
-  const to = make("input", { type: "date" });
-  const field = (label, control) => make("label", { className: "cb-tree-field" }, make("span", {}, label), control);
+  const [min, max] = model.get("_view").dates;
+  const from = make("input", { type: "date", min, max });
+  const to = make("input", { type: "date", min, max });
+  const field = (label, control) => {
+    control.className = "cb-select";
+    return make("label", { className: "cb-tree-field" }, make("span", { className: "cb-field-label" }, label), control);
+  };
   const metricField = field("Metric", metric);
   const reason = make("p", { className: "cb-reason", role: "status", hidden: true });
   const controls = make(
@@ -41,15 +45,11 @@ function render({ model, el }) {
   // answer without a reason. Otherwise the fields show what Python holds.
   let edited = false;
   let waiting = null; // the timer of edited dates not yet sent
-  // Chrome forgets a half-typed number when a date field is written, even with what it holds.
-  const write = (field, name, value) => {
-    if (field[name] !== value) field[name] = value;
-  };
   const showDates = () => {
     if (edited) return;
-    const [first, last] = model.get("date_range");
-    write(from, "value", first);
-    write(to, "value", last);
+    const dates = model.get("date_range");
+    // Chrome forgets a half-typed number when a date field is written, even with what it holds.
+    [from, to].forEach((field, i) => field.value === dates[i] || (field.value = dates[i]));
   };
   const inOrder = () => Boolean(from.value && to.value && from.value <= to.value);
 
@@ -92,10 +92,6 @@ function render({ model, el }) {
     metric.value = model.get("metric");
     metricField.hidden = view.metrics.length < 2;
     compare.value = model.get("compare");
-    for (const field of [from, to]) {
-      write(field, "min", view.dates[0]);
-      write(field, "max", view.dates[1]);
-    }
     showDates();
 
     const focused = el.getRootNode().activeElement;

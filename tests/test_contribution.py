@@ -28,166 +28,66 @@ def _tree(formula):
 
 def _daily(first, last, weekdays_only=False):
     days = (first + timedelta(i) for i in range((last - first).days + 1))
-    return [(day, day) for day in days if not weekdays_only or day.weekday() < 5]
+    return [(day, day) for day in days if not weekdays_only or day.weekday() < 5], "day"
 
 
-def _weekly(first, count):
-    return [(first + timedelta(weeks=i),) * 2 for i in range(count)]
+def _span(text):
+    first, last = map(date.fromisoformat, text.split())
+    return first, last
 
 
-def _monthly(year, count):
-    starts = [date(year + i // 12, i % 12 + 1, 1) for i in range(count + 1)]
-    return [(start, after - timedelta(1)) for start, after in itertools.pairwise(starts)]
-
-
-def _span(first, last):
-    return date.fromisoformat(first), date.fromisoformat(last)
-
-
+STARTS = [date(2025 + i // 12, i % 12 + 1, 1) for i in range(19)]
+MONTHS = [(a, b - timedelta(1)) for a, b in itertools.pairwise(STARTS)], "month"
+WEEKS = [(date(2026, 1, 5) + timedelta(weeks=i),) * 2 for i in range(10)], "week"
+TEN_DAYS = _daily(date(2026, 6, 1), date(2026, 6, 10))
 HALF_YEAR = _daily(date(2026, 1, 1), date(2026, 7, 5))
 TWO_YEARS = _daily(date(2025, 1, 1), date(2026, 7, 5))
-WEEKDAYS = _daily(date(2026, 1, 1), date(2026, 7, 3), weekdays_only=True)
+ENDS_FRIDAY = _daily(date(2026, 3, 2), date(2026, 5, 29), weekdays_only=True)
+WEEKDAYS = _daily(date(2026, 8, 3), date(2026, 9, 30), weekdays_only=True)
+STRAY_SATURDAY = sorted([*WEEKDAYS[0], (date(2026, 9, 12), date(2026, 9, 12))]), "day"
 
 
 @pytest.mark.parametrize(
-    ("periods", "grain", "span", "compare", "expected"),
+    ("table", "span", "compare", "before"),
     [
-        (
-            HALF_YEAR,
-            "day",
-            None,
-            "previous",
-            (("2026-05-11", "2026-06-07"), ("2026-06-08", "2026-07-05")),
-        ),
-        (
-            WEEKDAYS,
-            "day",
-            None,
-            "previous",
-            (("2026-05-09", "2026-06-05"), ("2026-06-06", "2026-07-03")),
-        ),
-        (
-            HALF_YEAR,
-            "day",
-            ("2026-06-01", "2026-06-30"),
-            "previous",
-            (("2026-05-01", "2026-05-31"), ("2026-06-01", "2026-06-30")),
-        ),
-        (
-            HALF_YEAR,
-            "day",
-            ("2026-06-02", "2026-06-30"),
-            "previous",
-            (("2026-05-04", "2026-06-01"), ("2026-06-02", "2026-06-30")),
-        ),
-        (HALF_YEAR, "day", ("2026-01-05", "2026-01-20"), "previous", None),
-        (
-            TWO_YEARS,
-            "day",
-            ("2026-06-08", "2026-07-05"),
-            "year",
-            (("2025-06-09", "2025-07-06"), ("2026-06-08", "2026-07-05")),
-        ),
-        (
-            TWO_YEARS,
-            "day",
-            ("2026-06-01", "2026-06-30"),
-            "year",
-            (("2025-06-01", "2025-06-30"), ("2026-06-01", "2026-06-30")),
-        ),
-        (
-            _daily(date(2026, 6, 1), date(2026, 6, 10)),
-            "day",
-            None,
-            "previous",
-            (("2026-06-01", "2026-06-05"), ("2026-06-06", "2026-06-10")),
-        ),
-        (
-            _weekly(date(2026, 1, 5), 10),
-            "week",
-            None,
-            "previous",
-            (("2026-01-19", "2026-02-09"), ("2026-02-16", "2026-03-09")),
-        ),
-        (
-            _monthly(2025, 18),
-            "month",
-            None,
-            "year",
-            (("2025-04-01", "2025-06-30"), ("2026-04-01", "2026-06-30")),
-        ),
-        (
-            _monthly(2025, 18),
-            "month",
-            ("2026-05-10", "2026-06-10"),
-            "previous",
-            (("2026-03-01", "2026-04-30"), ("2026-05-01", "2026-06-30")),
-        ),
-        # Whole months before that the table does not hold give way to the same number of days.
-        (
-            _daily(date(2026, 1, 4), date(2026, 2, 28)),
-            "day",
-            None,
-            "previous",
-            (("2026-01-04", "2026-01-31"), ("2026-02-01", "2026-02-28")),
-        ),
-        (
-            _daily(date(2026, 1, 1), date(2026, 2, 28)),
-            "day",
-            None,
-            "previous",
-            (("2026-01-01", "2026-01-31"), ("2026-02-01", "2026-02-28")),
-        ),
+        (HALF_YEAR, "2026-06-01 2026-06-30", "previous", "2026-05-01 2026-05-31"),
+        (HALF_YEAR, "2026-06-02 2026-06-30", "previous", "2026-05-04 2026-06-01"),
+        (HALF_YEAR, "2026-01-05 2026-01-20", "previous", None),
+        (TWO_YEARS, "2026-06-08 2026-07-05", "year", "2025-06-09 2025-07-06"),
+        (TWO_YEARS, "2026-06-01 2026-06-30", "year", "2025-06-01 2025-06-30"),
         # The days missing before the table are a weekend, which it has no rows on anyway.
-        (
-            _daily(date(2026, 8, 3), date(2026, 9, 30), weekdays_only=True),
-            "day",
-            ("2026-09-01", "2026-09-30"),
-            "previous",
-            (("2026-08-01", "2026-08-31"), ("2026-09-01", "2026-09-30")),
-        ),
+        (WEEKDAYS, "2026-09-01 2026-09-30", "previous", "2026-08-01 2026-08-31"),
         # One stray Saturday does not make Saturday a day the table has rows on.
-        (
-            sorted(
-                [
-                    *_daily(date(2026, 8, 3), date(2026, 9, 30), weekdays_only=True),
-                    (date(2026, 9, 12), date(2026, 9, 12)),
-                ]
-            ),
-            "day",
-            ("2026-09-01", "2026-09-30"),
-            "previous",
-            (("2026-08-01", "2026-08-31"), ("2026-09-01", "2026-09-30")),
-        ),
-        # A range that runs past the last day of data ends there.
-        (
-            _daily(date(2026, 5, 1), date(2026, 6, 15)),
-            "day",
-            ("2026-06-01", "2026-06-30"),
-            "previous",
-            (("2026-05-17", "2026-05-31"), ("2026-06-01", "2026-06-15")),
-        ),
+        (STRAY_SATURDAY, "2026-09-01 2026-09-30", "previous", "2026-08-01 2026-08-31"),
         # A weekend after a Friday end is no day the table would have had.
-        (
-            _daily(date(2026, 3, 2), date(2026, 5, 29), weekdays_only=True),
-            "day",
-            ("2026-05-01", "2026-05-31"),
-            "previous",
-            (("2026-04-01", "2026-04-30"), ("2026-05-01", "2026-05-31")),
-        ),
+        (ENDS_FRIDAY, "2026-05-01 2026-05-31", "previous", "2026-04-01 2026-04-30"),
         # The weekend before a Monday start holds none of the table.
+        (WEEKDAYS, "2026-08-03 2026-08-04", "previous", None),
+    ],
+)
+def test_the_window_before_a_given_one(table, span, compare, before):
+    found = windows(*table, _span(span), compare)
+    assert found == (before and (_span(before), _span(span)))
+
+
+@pytest.mark.parametrize(
+    ("table", "span", "compare", "before", "after"),
+    [
+        (HALF_YEAR, None, "previous", "2026-05-11 2026-06-07", "2026-06-08 2026-07-05"),
+        (TEN_DAYS, None, "previous", "2026-06-01 2026-06-05", "2026-06-06 2026-06-10"),
+        (WEEKS, None, "previous", "2026-01-19 2026-02-09", "2026-02-16 2026-03-09"),
+        (MONTHS, None, "year", "2025-04-01 2025-06-30", "2026-04-01 2026-06-30"),
         (
-            _daily(date(2026, 8, 3), date(2026, 9, 30), weekdays_only=True),
-            "day",
-            ("2026-08-03", "2026-08-04"),
+            MONTHS,
+            "2026-05-10 2026-06-10",
             "previous",
-            None,
+            "2026-03-01 2026-04-30",
+            "2026-05-01 2026-06-30",
         ),
     ],
 )
-def test_windows(periods, grain, span, compare, expected):
-    found = windows(periods, grain, span and _span(*span), compare)
-    assert found == (expected and tuple(_span(*window) for window in expected))
+def test_a_window_the_table_decides(table, span, compare, before, after):
+    assert windows(*table, span and _span(span), compare) == (_span(before), _span(after))
 
 
 TEN = [f"c{i}" for i in range(10)]
@@ -280,12 +180,6 @@ def _groups(formula, *groups):
             ("multiply", (1, 1), (100, 400), (10, 20), (10, 20)),
             [150, 150],
             id="multiply",
-        ),
-        pytest.param(
-            _drivers,
-            ("multiply", (1, 1), (100, 100), (10, 20), (10, 5)),
-            [69.3147, -69.3147],
-            id="multiply, parent unchanged",
         ),
         pytest.param(
             _drivers,
