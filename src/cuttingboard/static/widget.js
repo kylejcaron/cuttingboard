@@ -266,6 +266,12 @@ function listLabel([a, b, ...rest]) {
   return b ? `${a.label} and ${b.label}` : a.label;
 }
 
+// A filter's values in a few words: "US and UK", "not email", "US + 3 more".
+function filterWords(filter) {
+  const not = Array.isArray(filter) ? "" : "not ";
+  return not + listLabel(pickedValues(filter).map((value) => ({ label: value })));
+}
+
 // A formula as a reader sees it: columns by their labels, and ÷ and × for the signs.
 function formulaText(formula, labelOf) {
   return formula.replace(/`([^`]+)`|\b[A-Za-z_]\w*|[*/]/g, (found, quoted) => {
@@ -326,11 +332,17 @@ function layoutOf(spec, state) {
   };
 }
 
-// The same text for the same filters, in any order of their breakouts: a static export sorts keys.
-const filtersText = (filters) => JSON.stringify(Object.keys(filters).sort().map((name) => [name, filters[name]]));
-
 // The values of one filter, none without one.
 const pickedValues = (filter = []) => (Array.isArray(filter) ? filter : filter.exclude);
+
+// The same text for the same filters, in any order of their breakouts and values: a static export
+// sorts keys, and a value ticked again goes to the end of its list.
+const filtersText = (filters) =>
+  JSON.stringify(
+    Object.keys(filters)
+      .sort()
+      .map((name) => [name, Array.isArray(filters[name]), [...pickedValues(filters[name])].sort()]),
+  );
 
 // Whether `_data` holds what the settings ask for: the placed breakouts, the measures' columns and the filters.
 function isReady(data, spec, state) {
@@ -1155,7 +1167,13 @@ function render({ model, el }) {
     const rows = spec.breakouts.flatMap(({ name, label }) => {
       const open = name === openFilter;
       const attrs = { type: "button", class: "cb-item cb-filter-name", "data-key": `filter:${name}` };
-      const heading = h("button", { ...attrs, "aria-expanded": open, onclick: () => openBreakout(name) }, chevron(), label);
+      const heading = h(
+        "button",
+        { ...attrs, "aria-expanded": open, onclick: () => openBreakout(name) },
+        chevron(),
+        h("span", {}, label),
+        ...(filters[name] ? [h("span", { class: "cb-filter-picked cb-muted" }, filterWords(filters[name]))] : []),
+      );
       if (!open) return [heading];
       searchBox.setAttribute("aria-label", `Search ${label}`);
       const picked = pickedValues(filters[name]);
@@ -1163,8 +1181,10 @@ function render({ model, el }) {
       const onExclude = (e) => writeFilter(name, pickedValues(model.get("filters")[name]), e.target.checked);
       const exclude = tickRow("filter-exclude", "Exclude these", excluded, onExclude, !picked.length);
       fillTicks();
-      const search = filterValues().length > SEARCH_FROM ? [searchBox] : [];
-      return [heading, h("div", { class: "cb-filter-values" }, ...search, exclude, filterTicks)];
+      // A box with text in it stays, or nothing on screen would say why the list is short.
+      const searchable = filterValues().length > SEARCH_FROM || searchBox.value;
+      const search = searchable ? [h("div", { class: "cb-search-bar" }, searchBox)] : [];
+      return [heading, h("div", { class: "cb-filter-values" }, ...search, exclude, h("hr"), filterTicks)];
     });
     return [h("div", { class: "cb-filter-menu" }, ...rows)];
   };
@@ -1193,6 +1213,8 @@ function render({ model, el }) {
     const anchor = button.getBoundingClientRect();
     const box = root.getBoundingClientRect();
     menu.style.minWidth = `${anchor.width}px`;
+    // The width is measured from the left edge, not from where the last menu stood.
+    menu.style.left = "0";
     // Kept inside the widget, where its button stands near the right edge.
     menu.style.left = `${Math.max(0, Math.min(anchor.left - box.left, box.width - menu.offsetWidth))}px`;
     menu.style.top = `${anchor.bottom - box.top + 4}px`;
@@ -1320,22 +1342,31 @@ function render({ model, el }) {
     incompleteBox.checked = model.get("include_incomplete");
   };
 
+  // A chip removed by keyboard hands its focus on, before the chip goes.
+  const removeFilter = (name, { currentTarget: chip, detail }) => {
+    if (detail === 0) {
+      const button = settings.hidden ? settingsToggle : filtersPick;
+      (chip.nextElementSibling ?? chip.previousElementSibling ?? button).focus();
+    }
+    writeFilter(name, []);
+  };
+
   // One chip for each filter in force; a click removes it.
   const drawFilters = () => {
     const filters = model.get("filters");
     const filtered = spec.breakouts.filter(({ name }) => filters[name] !== undefined);
     const chips = filtered.map(({ name, label }) => {
-      const values = pickedValues(filters[name]);
       const not = Array.isArray(filters[name]) ? "" : "not ";
-      const short = `${label}: ${not}${listLabel(values.map((value) => ({ label: value })))}`;
+      const short = `${label}: ${filterWords(filters[name])}`;
       return h(
         "button",
         {
           type: "button",
           class: "cb-filter-chip",
-          title: `${label}: ${not}${values.join(", ")}`,
+          "data-key": `filter-chip:${name}`,
+          title: `${label}: ${not}${pickedValues(filters[name]).join(", ")}`,
           "aria-label": `Remove filter ${short}`,
-          onclick: () => writeFilter(name, []),
+          onclick: (e) => removeFilter(name, e),
         },
         short,
       );

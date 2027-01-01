@@ -210,9 +210,10 @@ building took 0.06–0.10 s and eight views 0.16–0.53 s; on 1.1 million rows b
 
 - The browser sends each action as one message, so Python only ever sees valid combinations.
 - The browser draws only when `_data.by` equals the placed breakouts, `_data.columns` holds every
-  ticked measure's columns and `_data.filters` equals `filters`. Until then the charts stay as they
-  were, dimmed. In a static HTML export there is no Python: smoothing, focus, grain, scale and range
-  still work; a new cut, measure or filter does not, and the charts stay dimmed until it is undone.
+  ticked measure's columns and `_data.filters` equals `filters`, in any order of names and values.
+  Until then the charts stay as they were, dimmed. In a static HTML export there is no Python:
+  smoothing, focus, grain, scale and range still work; a new cut, measure or filter does not, and
+  the charts stay dimmed until it is undone.
 - `widget.value` in marimo lists every synced trait, `_spec` and `_data` included. marimo offers no
   way to leave them out, so the README shows reading settings as attributes (`board.lines`).
 

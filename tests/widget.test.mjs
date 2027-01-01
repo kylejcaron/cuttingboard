@@ -451,6 +451,9 @@ test("data is ready only for the placed breakouts, the ticked measures' columns 
     [filtered, ["orders"], onLines, { market: ["US"] }, true],
     [filtered, ["orders"], onLines, {}, false],
     [filtered, ["orders"], onLines, { market: { exclude: ["US"] } }, false],
+    // A value ticked again goes to the end of its list.
+    [sent(["platform"], { market: ["US", "UK"] }), ["orders"], onLines, { market: ["UK", "US"] }, true],
+    [sent(["platform"], { market: { exclude: ["US", "UK"] } }), ["orders"], onLines, { market: { exclude: ["UK", "US"] } }, true],
     // A static export sorts the keys.
     [sent(["platform"], { market: ["US"], channel: ["ads"] }), ["orders"], onLines, { channel: ["ads"], market: ["US"] }, true],
   ];

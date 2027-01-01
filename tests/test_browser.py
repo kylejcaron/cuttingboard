@@ -91,6 +91,7 @@ def test_readers_choices_reach_python(page):
     expect(printed).to_contain_text("filters={'market': ['US']} series=2 orders=1786")
     chips = page.locator(".cb-filter-chip")
     expect(chips).to_have_text(["Market: US"])
+    expect(ticks.get_by_role("button", name="Market")).to_contain_text("US")
 
     # A second tick made without waiting for the first one's sums counts too.
     ticks.get_by_label("US").uncheck()
