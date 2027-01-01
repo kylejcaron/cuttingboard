@@ -173,7 +173,8 @@ assert cube.branch(["orders"], {"platform": "ios"}, "market") == {
     Accept only if every solution is 1 or −1 and two more sets agree. Otherwise `"parts"` if the parent and all drivers are
     `"sum"`, else `None`. Add a row with ten columns that are parts of `revenue`, and one with ten columns subtracted in a formula.
   - `driver_contributions`: for `"parts"` the caller adds "Unattributed"; this function returns the drivers only.
-  - `windows`: for a daily table shift by days, or by months if the span is whole calendar months and the table holds the months before. For weekly and
+  - `windows`: for a daily table shift by days, or by months if the span is whole calendar months (for `"previous"` only if the table holds the
+    months before, else by days). For weekly and
     monthly tables the span is every period it overlaps, shifted by whole periods; `"year"` is 364 days or 12 months.
 - [ ] **Step 7: Run and commit.** `uv run pytest tests/test_contribution.py tests/test_cube.py -q`, `make test-js`, `make lint`, `make typecheck`.
   Expected: pass. Commit "feat: work out how drivers and groups moved a metric".
