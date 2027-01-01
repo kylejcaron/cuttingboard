@@ -585,8 +585,10 @@ function placeLineLabels(marks, right) {
   return marks.map((mark, i) => placed[i] ?? mark);
 }
 
-function drawPanel(panel, { times, grain, width, height, left, showX, noName, vlines, topRow, toggleFocus }) {
-  const { measure, lines, domain, ticks, log, hlines } = panel;
+// The geometry of one panel: its value scale, end labels, right margin and vertical line labels. drawGrid
+// lays out every panel before drawing any, so that the label band above the top row is one height.
+function panelLayout(panel, { times, width, height, left, showX, noName, vlines, topRow }) {
+  const { measure, lines, domain, log } = panel;
   // A log chart needs room above its top tick for the word "log".
   const top = log ? 22 : 8;
   const bottom = height - (showX ? 22 : 8);
@@ -605,13 +607,18 @@ function drawPanel(panel, { times, grain, width, height, left, showX, noName, vl
   const first = times[0];
   const span = times.at(-1) - first || DAY_MS;
   const xAt = (time) => left + ((time - first) / span) * plotWidth;
-  const x = (i) => xAt(times[i]);
-  // Labels stand above the top row only, in height added there, so every plot keeps the same size.
+  // Labels stand above the top row only, so every plot keeps the same size.
   const marks = placeLineLabels(
     vlines.map(({ day, label }) => ({ x: xAt(Math.min(Date.parse(day), times.at(-1))), label: topRow ? label : "" })),
     width,
   );
-  const band = 15 * Math.max(0, ...marks.map((mark) => (mark.label ? mark.row + 1 : 0)));
+  return { showX, top, bottom, y, ends, plotWidth, first, span, xAt, marks };
+}
+
+function drawPanel(panel, layout, { times, grain, width, height, left, band, toggleFocus }) {
+  const { measure, lines, ticks, log, hlines } = panel;
+  const { showX, top, bottom, y, ends, plotWidth, first, span, xAt, marks } = layout;
+  const x = (i) => xAt(times[i]);
   const svg = s("svg", { width, height: height + band, viewBox: `0 ${-band} ${width} ${height + band}` });
 
   for (const [v, text] of ticks) {
@@ -1379,10 +1386,10 @@ function render({ model, el }) {
       return slots.rows ? keyName(rowKey) : null;
     };
 
-    const cards = panels.flatMap((panel, n) => {
-      const plot = drawPanel(panel, {
+    // Every top-row label band is as tall as the tallest label stack in the grid, so that the top row lines up.
+    const layouts = panels.map((panel, n) =>
+      panelLayout(panel, {
         times,
-        grain,
         width,
         height,
         left,
@@ -1390,6 +1397,18 @@ function render({ model, el }) {
         noName: !view.placed.length,
         vlines: view.vlines,
         topRow: n < columns,
+      }),
+    );
+    const band = 15 * Math.max(0, ...layouts.flatMap((layout) => layout.marks.map((mark) => (mark.label ? mark.row + 1 : 0))));
+
+    const cards = panels.flatMap((panel, n) => {
+      const plot = drawPanel(panel, layouts[n], {
+        times,
+        grain,
+        width,
+        height,
+        left,
+        band: n < columns ? band : 0,
         toggleFocus,
       });
       drawn.push(plot);
