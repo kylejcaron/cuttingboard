@@ -561,70 +561,58 @@ function timeTicks(first, last, xAt, dayWidth, grain) {
   return ticks;
 }
 
-// Where the labels of vertical lines go, in rows above the plot: right of its line, or left of it where
-// it would pass `right`, in the first row with room. Labels in one row never touch.
+// Where the labels of vertical lines go, in rows above the plot. A label takes the lowest row where it
+// overlaps no label already there; labels are placed from the last back, so earlier labels keep lower rows.
+// A label flips left of its line where it would pass `right`. Returns marks in input order.
 function placeLineLabels(marks, right) {
-  const rowEnds = [];
-  return marks.map((mark) => {
-    if (!mark.label) return mark;
+  const rows = [];
+  const placed = [];
+  for (let i = marks.length - 1; i >= 0; i--) {
+    const mark = marks[i];
+    if (!mark.label) continue;
     const width = mark.label.length * 6.8;
     const flip = mark.x + 4 + width > right;
     const from = flip ? mark.x - 4 - width : mark.x + 4;
-    let row = rowEnds.findIndex((end) => end + 4 <= from);
-    if (row < 0) row = rowEnds.length;
-    rowEnds[row] = from + width;
-    return { ...mark, row, anchor: flip ? "end" : "start", textX: flip ? mark.x - 4 : mark.x + 4 };
-  });
+    const to = from + width;
+    let row = rows.findIndex((held) => held.every(([a, b]) => to + 6 <= a || b + 6 <= from));
+    if (row < 0) {
+      row = rows.length;
+      rows.push([]);
+    }
+    rows[row].push([from, to]);
+    placed[i] = { ...mark, row, anchor: flip ? "end" : "start", textX: flip ? mark.x - 4 : mark.x + 4 };
+  }
+  return marks.map((mark, i) => placed[i] ?? mark);
 }
 
-// The end labels of a panel and the right margin that fits the longest one. Worked out before drawing,
-// so that a grid can size its vertical line band from every panel.
-function endLabels(panel, { width, height, showX, noName }) {
-  const { measure, lines, domain, log } = panel;
+function drawPanel(panel, { times, grain, width, height, left, showX, noName, vlines, topRow, toggleFocus }) {
+  const { measure, lines, domain, ticks, log, hlines } = panel;
   // A log chart needs room above its top tick for the word "log".
-  const inset = log ? 22 : 8;
+  const top = log ? 22 : 8;
   const bottom = height - (showX ? 22 : 8);
-  // The end labels are fitted before the band of vertical line labels is known, so they use the inset.
-  const yEnds = yScale(domain, [inset, bottom], log);
+  const y = yScale(domain, [top, bottom], log);
   const labelled = (panel.labels ? lines.filter((line) => !line.context) : [])
-    .map((line) => ({ line, value: line.values.findLast((v) => yEnds(v) != null) }))
+    .map((line) => ({ line, value: line.values.findLast((v) => y(v) != null) }))
     .filter((end) => end.value != null);
-  const ends = fitLabels(labelled, bottom - inset).map((end) => {
+  const ends = fitLabels(labelled, bottom - top).map((end) => {
     const formatted = formatValue(end.value, measure.shownFormat);
     return { ...end, text: noName ? formatted : `${end.line.name} ${formatted}` };
   });
   // The right margin fits the longest end label.
   const labelWidth = Math.max(0, ...ends.map((end) => end.text.length)) * 6.8 + 14;
   const right = panel.labels ? Math.min(Math.max(60, labelWidth), width * 0.45) : 14;
-  return { ends, right };
-}
-
-// Where the vertical line labels go for a plot with this right margin.
-function lineLabelMarks(vlines, { times, width, left, right }) {
-  const plotWidth = width - left - right;
-  const first = times[0];
-  const span = times.at(-1) - first || DAY_MS;
-  const xAt = (time) => left + ((time - first) / span) * plotWidth;
-  return placeLineLabels(
-    vlines.map(({ day, label }) => ({ x: xAt(Math.min(Date.parse(day), times.at(-1))), label })),
-    width,
-  );
-}
-
-function drawPanel(panel, { ends, right, marks, bandRows, times, topRow, grain, width, height, left, showX, toggleFocus }) {
-  const { measure, lines, domain, ticks, log, hlines } = panel;
-  // A log chart needs room above its top tick for the word "log".
-  const inset = log ? 22 : 8;
-  const bottom = height - (showX ? 22 : 8);
   const plotWidth = width - left - right;
   const first = times[0];
   const span = times.at(-1) - first || DAY_MS;
   const xAt = (time) => left + ((time - first) / span) * plotWidth;
   const x = (i) => xAt(times[i]);
-  // Every row reserves the band of vertical line labels, so rows sharing a scale line up. Only the top row draws the text.
-  const top = bandRows ? inset + bandRows * 12 + 4 : inset;
-  const y = yScale(domain, [top, bottom], log);
-  const svg = s("svg", { width, height });
+  // Labels stand above the top row only, in height added there, so every plot keeps the same size.
+  const marks = placeLineLabels(
+    vlines.map(({ day, label }) => ({ x: xAt(Math.min(Date.parse(day), times.at(-1))), label: topRow ? label : "" })),
+    width,
+  );
+  const band = 15 * Math.max(0, ...marks.map((mark) => (mark.label ? mark.row + 1 : 0)));
+  const svg = s("svg", { width, height: height + band, viewBox: `0 ${-band} ${width} ${height + band}` });
 
   for (const [v, text] of ticks) {
     svg.append(
@@ -648,37 +636,14 @@ function drawPanel(panel, { ends, right, marks, bandRows, times, topRow, grain, 
     }
   }
 
+  // Reference lines sit over the gridlines and under the data; their labels go over the data.
   for (const mark of marks) {
-    svg.append(s("line", { class: "cb-refline", x1: mark.x, x2: mark.x, y1: top, y2: bottom }));
-    if (topRow && mark.label) {
-      svg.append(
-        s(
-          "text",
-          {
-            class: "cb-reflabel",
-            x: mark.textX,
-            y: inset + 6 + mark.row * 12,
-            "text-anchor": mark.anchor,
-            "dominant-baseline": "central",
-          },
-          mark.label,
-        ),
-      );
-    }
+    const from = mark.label ? -15 * (mark.row + 1) + 2 : top;
+    svg.append(s("line", { class: "cb-refline", x1: mark.x, x2: mark.x, y1: from, y2: bottom }));
   }
-  // Labels of horizontal lines sit on the line at the left, pushed apart where they would collide.
-  const hlineYs = deoverlap(hlines.map(({ value }) => y(value)), bottom);
-  hlines.forEach(({ value, label }, n) => {
-    const text = formatValue(value, measure.shownFormat);
-    svg.append(
-      s("line", { class: "cb-refline", x1: left, x2: left + plotWidth, y1: y(value), y2: y(value) }),
-      s(
-        "text",
-        { class: "cb-reflabel", x: left + 4, y: hlineYs[n], "dominant-baseline": "central" },
-        label ? `${label} ${text}` : text,
-      ),
-    );
-  });
+  for (const { value } of hlines) {
+    svg.append(s("line", { class: "cb-refline", x1: left, x2: left + plotWidth, y1: y(value), y2: y(value) }));
+  }
 
   const dot = (i, v, r, line) => s("circle", { cx: x(i), cy: y(v), r, style: `fill: ${line.stroke}` });
 
@@ -703,6 +668,26 @@ function drawPanel(panel, { ends, right, marks, bandRows, times, topRow, grain, 
       s("path", { class: "cb-line cb-smoothed", d, style: `stroke: ${line.stroke}` }),
     );
   }
+
+  // Reference labels go over the data, so they stay readable where a line crosses them.
+  for (const mark of marks) {
+    if (!mark.label) continue;
+    svg.append(
+      s(
+        "text",
+        { class: "cb-reflabel", x: mark.textX, y: -15 * mark.row - 7, "text-anchor": mark.anchor, "dominant-baseline": "central" },
+        mark.label,
+      ),
+    );
+  }
+  // A horizontal line's label sits just above it, or just below where the top of the plot would clip it.
+  const hlineYs = deoverlap(hlines.map(({ value }) => (y(value) - 8 < top + 6 ? y(value) + 9 : y(value) - 8)), bottom);
+  hlines.forEach(({ value, label }, n) => {
+    const text = formatValue(value, measure.shownFormat);
+    svg.append(
+      s("text", { class: "cb-reflabel", x: left + 4, y: hlineYs[n], "dominant-baseline": "central" }, label ? `${label} ${text}` : text),
+    );
+  });
 
   const ys = deoverlap(ends.map((end) => y(end.value)), bottom);
   ends.forEach(({ line, text }, n) => {
@@ -1394,26 +1379,17 @@ function render({ model, el }) {
       return slots.rows ? keyName(rowKey) : null;
     };
 
-    // Each panel's right margin depends on its own end labels, so the line band is sized by the panel that
-    // needs the most rows. Rows sharing a scale then have the same plot top.
-    const noName = !view.placed.length;
-    const margins = panels.map((panel, n) =>
-      endLabels(panel, { width, height, showX: n >= panels.length - columns, noName }),
-    );
-    const placements = margins.map(({ right }) => lineLabelMarks(view.vlines, { times, width, left, right }));
-    const bandRows = Math.max(0, ...placements.flatMap((marks) => marks.map((mark) => (mark.row ?? -1) + 1)));
     const cards = panels.flatMap((panel, n) => {
       const plot = drawPanel(panel, {
-        ...margins[n],
-        marks: placements[n],
-        bandRows,
         times,
-        topRow: n < columns,
         grain,
         width,
         height,
         left,
         showX: n >= panels.length - columns,
+        noName: !view.placed.length,
+        vlines: view.vlines,
+        topRow: n < columns,
         toggleFocus,
       });
       drawn.push(plot);

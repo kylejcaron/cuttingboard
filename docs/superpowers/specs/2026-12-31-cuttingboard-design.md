@@ -63,8 +63,8 @@ Settings, each a constructor argument and a synced trait of the same name:
 | `include_incomplete` | `False` | any; `True` draws the periods cut short at either end |
 | `focus` | `[]` | values of the breakout that colours the lines |
 | `date_range` | `[]` (all) | start and end date, both included; dates or `YYYY-MM-DD` text in the call, text when assigned later |
-| `vlines` | `{}` | `{date: label}` (label may be empty) or a list of dates; dates are `YYYY-MM-DD` |
-| `hlines` | `{}` | `{measure: {value: label}}`; the dict form is the only one assigned later |
+| `vlines` | `{}` | a date, a list of dates, or `{date: label}` (label may be empty); dates are `YYYY-MM-DD` text or dates |
+| `hlines` | `{}` | `{measure: value}`, `{measure: [values]}` or `{measure: {value: label}}`; the dict form is the only one assigned later |
 | `title`, `subtitle` | `""` (automatic title) | text |
 | `show_settings` | `True` | |
 
@@ -152,12 +152,14 @@ For a weekly table `ends` equals `dates`, because its dates are labels and not k
 the range, and one period is enough. The slider writes the first day of its first period and the last
 day of its last. If no period is in the range, all are drawn.
 
-**Reference lines.** A vertical line is drawn on every chart at its date. A week or month is placed at its
-true date, or on its point when the date falls inside the last drawn period. A date outside the table or
-the date range is not drawn. A horizontal line is drawn only on charts of its measure, and it stretches the
-y axis to include its value. A share view draws no horizontal line, and a log axis does not draw a value of
-zero or less. A bad date, unknown measure or non-finite value is refused by the checks on settings; a date
-outside the data is not an error and is simply not drawn.
+**Reference lines.** `vlines` takes a date, a list of dates, or `{date: label}`. Each date draws a vertical
+line on every chart, and labels are optional. A week or month is placed at its true date, or on its point
+when the date falls inside the last drawn period. A date outside the table or the date range is not drawn.
+`hlines` takes `{measure: value}`, `{measure: [values]}` or `{measure: {value: label}}`. Each value draws a
+horizontal line only on charts of its measure, and it stretches the y axis to include that value. A share
+view draws no horizontal line, and a log axis does not draw a value of zero or less. A horizontal line keeps
+its height at every grain. A bad date, unknown measure or non-finite value is refused by the checks on
+settings; a date outside the data is not an error and is simply not drawn.
 
 Series come in no particular order: the browser looks them up by key.
 
@@ -249,7 +251,7 @@ lines; with one breakout it drew 120 points for 60 days, because the caller must
 | Summing to the picked cut | PyGWalker, Metabase | In this plan |
 | Formulas with `+ - * /`, brackets, numbers | [Metabase metrics explorer](https://www.metabase.com/docs/latest/questions/metrics-explorer) | In this plan, from the call only |
 | Zoom to a period | Metabase | In this plan: the slider |
-| Vertical and horizontal reference lines with labels | [`plotly.express`](https://plotly.com/python-api-reference/generated/plotly.express.line.html) `add_vline`, `add_hline`; seaborn `FacetGrid.refline`; Metabase events (not read this session) | In this plan: `vlines`, `hlines` |
+| Vertical and horizontal reference lines with labels | [Plotly shapes](https://plotly.com/python/horizontal-vertical-shapes/) `add_vline`, `add_hline`; [seaborn `FacetGrid.refline`](https://seaborn.pydata.org/generated/seaborn.FacetGrid.refline.html); [Metabase events](https://www.metabase.com/docs/latest/exploration-and-organization/events-and-timelines) | In this plan: `vlines`, `hlines` |
 | Bare column names | `px.line(y="orders")` | In this plan: `metrics=["orders"]` |
 | First day of the week | pandas `W-SUN`, `W-MON` (not read this session) | Proposed to the owner; Monday here |
 | Download the chart or its data | Plotly's toolbar (not read this session) | Proposed to the owner; the caller holds the data |

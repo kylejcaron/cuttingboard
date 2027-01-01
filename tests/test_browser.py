@@ -72,7 +72,7 @@ def page(browser, url):
 def test_reference_lines_are_drawn_with_their_labels(page):
     expect(page.locator(".cb-refline")).to_have_count(2)
     expect(page.get_by_text("Launch")).to_be_visible()
-    expect(page.get_by_text("Target")).to_be_visible()
+    expect(page.get_by_text("Target 26")).to_be_visible()
 
 
 def test_readers_choices_reach_python(page):

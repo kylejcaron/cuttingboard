@@ -444,7 +444,7 @@ test("a vertical line is drawn within the drawn periods, in date order", () => {
   ]);
 });
 
-test("vertical line labels flip left at the right edge and never share a row", () => {
+test("vertical line labels flip left at the right edge and stack only when they overlap", () => {
   const placed = placeLineLabels(
     [
       { x: 10, label: "Launch" },
@@ -457,8 +457,8 @@ test("vertical line labels flip left at the right edge and never share a row", (
   assert.deepEqual(
     placed.slice(0, 3).map(({ row, anchor, textX }) => [row, anchor, textX]),
     [
-      [0, "start", 14],
-      [1, "start", 34],
+      [1, "start", 14],
+      [0, "start", 34],
       [0, "end", 196],
     ],
   );

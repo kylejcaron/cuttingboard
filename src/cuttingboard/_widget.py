@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 import warnings
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
+from numbers import Real
 from pathlib import Path
 from typing import Any, Final
 
@@ -106,38 +108,36 @@ def _is_day(text: str) -> bool:
         return False
 
 
-def _day_text(day: Any) -> Any:
-    return day.isoformat()[:10] if isinstance(day, date) else day
-
-
-def _dated_lines(value: Any) -> Any:
-    """``vlines`` as ``{date: label}``, from a date, a list, or a dict of dates to labels."""
-    if value is None:
-        return {}
+def _labelled(value: Any, key: Callable[[Any], Any]) -> dict[Any, str]:
+    """Positions as ``{position: label}``; labels at one position are joined."""
     if isinstance(value, Mapping):
-        return {_day_text(day): label for day, label in value.items()}
-    if isinstance(value, str | date):
-        value = [value]
-    if not isinstance(value, Iterable):
-        return value
-    return {_day_text(day): "" for day in value}
+        pairs = list(value.items())
+    else:
+        listed = _listed(value)
+        pairs = [(position, "") for position in (listed if isinstance(listed, list) else [listed])]
+    lines: dict[Any, str] = {}
+    for position, label in pairs:
+        place = key(position)
+        held = lines.get(place)
+        lines[place] = f"{held}, {label}" if held and label else held or label
+    return lines
 
 
-def _value_lines(value: Any) -> Any:
-    """One measure's ``hlines`` as ``{value: label}``, from a value, a list, or a dict."""
-    if isinstance(value, Mapping):
-        return dict(value)
-    listed = _listed(value)
-    return {number: "" for number in (listed if isinstance(listed, list) else [listed])}
+def _number(value: Any) -> float:
+    if isinstance(value, Real) and not isinstance(value, bool):
+        # An integer too large for a float is refused below, as it could not be drawn.
+        with contextlib.suppress(OverflowError):
+            return float(value)
+    raise ValueError(f"hlines must be numbers; got {value!r}")
 
 
 def _measured_lines(value: Any) -> Any:
-    """``hlines`` as ``{measure: {value: label}}``."""
+    """``hlines`` as ``{measure: {value: label}}``; a non-dict is left for the type check."""
     if value is None:
         return {}
     if not isinstance(value, Mapping):
         return value
-    return {name: _value_lines(lines) for name, lines in value.items()}
+    return {name: _labelled(lines, _number) for name, lines in value.items()}
 
 
 def _check_measures(measures: list[str], names: list[str]) -> None:
@@ -436,7 +436,7 @@ class CuttingBoard(anywidget.AnyWidget):
         focus: str | Sequence[str] | None = (),
         date_range: Sequence[str | date] | None = None,
         vlines: str | date | Sequence[str | date] | Mapping[str | date, str] | None = None,
-        hlines: Mapping[str, Any] | None = None,
+        hlines: Mapping[str, float | Sequence[float] | Mapping[float, str]] | None = None,
         title: str = "",
         subtitle: str = "",
         show_settings: bool = True,
@@ -465,7 +465,7 @@ class CuttingBoard(anywidget.AnyWidget):
                 "include_incomplete": include_incomplete,
                 "focus": _listed(focus),
                 "date_range": dates,
-                "vlines": _dated_lines(vlines),
+                "vlines": _labelled(vlines, lambda day: str(day)[:10]),
                 "hlines": _measured_lines(hlines),
                 "title": title,
                 "subtitle": subtitle,

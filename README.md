@@ -163,19 +163,24 @@ Two cases warn and fall back, because filtering a table can cause them:
 Pass `vlines` and `hlines` to mark dates or values on the charts:
 
 ```python
-board = CuttingBoard(
-    table,
-    metrics=["orders", Metric("conversion_rate", formula="orders / sessions")],
-    measures=["orders", "conversion_rate"],
-    vlines={"2026-06-05": "Checkout release"},
-    hlines={"conversion_rate": {0.035: "Target"}},
+board = mo.ui.anywidget(
+    CuttingBoard(
+        cube,
+        metrics=["orders", Metric("conversion_rate", formula="orders / sessions", format="percent")],
+        measures=["orders", "conversion_rate"],
+        lines="platform",
+        vlines={"2026-06-15": "Checkout release"},
+        hlines={"conversion_rate": {0.05: "Target"}},
+    )
 )
 ```
 
-- A vertical line sits on its date. A week or month sits on its true date, or on its point when the date falls inside the last drawn period. A date outside the table or the date range is not drawn.
+The labels are optional: `vlines="2026-06-15"` and `hlines={"conversion_rate": 0.05}` draw unlabelled lines.
+
+- A vertical line sits on its date across every chart, and its label stands above the top row.
 - A horizontal line is drawn only on the charts of its measure, and it stretches the y axis to include its value.
-- A share of the total has no horizontal line, since its values are shares. On a log axis, a value of zero or less is not drawn.
-- A horizontal line keeps its height at every grain, so a monthly chart and a daily one show it at the same value.
+- A week or month sits on its true date, or on its point when the date falls inside the last drawn period. A date outside the table or the date range is not drawn.
+- A horizontal line keeps its height at every grain, so a monthly chart and a daily one show it at the same value. A share of the total has no horizontal line, since its values are shares, and on a log axis a value of zero or less is not drawn.
 
 A bad date, unknown measure or value that is not a finite number is an error in the call.
 

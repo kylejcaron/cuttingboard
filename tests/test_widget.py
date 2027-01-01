@@ -137,8 +137,12 @@ def test_every_setting_reads_back_as_passed(scale):
     [
         ("vlines", "2026-06-05", {"2026-06-05": ""}),
         ("vlines", [date(2026, 6, 5), "2026-06-09"], {"2026-06-05": "", "2026-06-09": ""}),
+        ("vlines", {date(2026, 6, 5): "Launch"}, {"2026-06-05": "Launch"}),
+        ("vlines", {"2026-06-05 09:00": "A", "2026-06-05 15:00": "B"}, {"2026-06-05": "A, B"}),
+        ("vlines", np.datetime64("2026-06-05"), {"2026-06-05": ""}),
         ("hlines", {"orders": 2}, {"orders": {2.0: ""}}),
         ("hlines", {"orders": [2, 3.5]}, {"orders": {2.0: "", 3.5: ""}}),
+        ("hlines", {"orders": np.int64(2)}, {"orders": {2.0: ""}}),
     ],
 )
 def test_reference_lines_are_read_back_in_dict_form(setting, passed, read):
@@ -203,6 +207,10 @@ def test_several_measures_are_given_a_free_slot(slots, placed):
         ({"hlines": {"refunds": 2}}, "hlines must name measures"),
         ({"hlines": {"orders": float("nan")}}, "finite"),
         ({"hlines": {"orders": "high"}}, "hlines must be"),
+        ({"hlines": {"orders": True}}, "hlines must be numbers"),
+        ({"hlines": {"orders": [[2]]}}, "hlines must be numbers"),
+        ({"hlines": {"orders": 10**400}}, "hlines must be numbers"),
+        ({"hlines": 2}, "hlines must be"),
     ],
 )
 def test_bad_arguments_are_refused_saying_what_is_allowed(settings, allowed):

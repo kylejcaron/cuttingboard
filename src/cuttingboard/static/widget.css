@@ -286,7 +286,7 @@
 .cb-smoothed { stroke-width: 2; stroke-opacity: 0.7; stroke-dasharray: 6 4; stroke-linecap: butt; pointer-events: none; }
 .cb-rule { stroke: var(--cb-border); }
 .cb-refline { stroke: var(--cb-muted); stroke-width: 1.2; pointer-events: none; }
-/* The halo keeps a horizontal line's label readable where it sits on the line. */
+/* The halo keeps a reference label readable where the data runs under it. */
 .cb-reflabel { fill: var(--cb-muted); stroke: var(--cb-bg); stroke-width: 4; paint-order: stroke; pointer-events: none; }
 .cb-hover { pointer-events: none; }
 .cb-clickable { cursor: pointer; }
