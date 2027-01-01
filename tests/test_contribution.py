@@ -36,8 +36,14 @@ def _span(text):
     return first, last
 
 
-STARTS = [date(2025 + i // 12, i % 12 + 1, 1) for i in range(19)]
-MONTHS = [(a, b - timedelta(1)) for a, b in itertools.pairwise(STARTS)], "month"
+def _months(year, step, count):
+    starts = [date(year + i // 12, i % 12 + 1, 1) for i in range(0, step * count + 1, step)]
+    return [(a, b - timedelta(1)) for a, b in itertools.pairwise(starts)], "month"
+
+
+MONTHS = _months(2025, 1, 18)
+QUARTERS = _months(2024, 3, 8)
+YEARS = _months(2020, 12, 6)
 WEEKS = [(date(2026, 1, 5) + timedelta(weeks=i),) * 2 for i in range(10)], "week"
 THREE_WEEKS = [(date(2025, 1, 6) + timedelta(weeks=3 * i),) * 2 for i in range(40)], "week"
 TEN_DAYS = _daily(date(2026, 6, 1), date(2026, 6, 10))
@@ -80,6 +86,9 @@ def test_the_window_before_a_given_one(table, span, compare, before):
         (TEN_DAYS, None, "previous", "2026-06-01 2026-06-05", "2026-06-06 2026-06-10"),
         (WEEKS, None, "previous", "2026-01-19 2026-02-09", "2026-02-16 2026-03-09"),
         (MONTHS, None, "year", "2025-04-01 2025-06-30", "2026-04-01 2026-06-30"),
+        # A year is a whole number of quarters, and of years.
+        (QUARTERS, None, "year", "2024-04-01 2024-12-31", "2025-04-01 2025-12-31"),
+        (YEARS, None, "year", "2022-01-01 2024-12-31", "2023-01-01 2025-12-31"),
         (
             MONTHS,
             "2026-05-10 2026-06-10",

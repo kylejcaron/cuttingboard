@@ -373,6 +373,14 @@ def test_a_period_of_several_months_covers_them_all(days, asked, before, sums, d
         tree.date_range = ["2031-01-01", "2031-01-31"]
 
 
+def test_a_year_earlier_that_cuts_periods_falls_back():
+    days = [date(year, 1, 1) for year in (2000, 2005, 2010, 2015)]
+    table = pl.DataFrame({"date": days, "orders": [10, 20, 30, 40]})
+    with pytest.warns(UserWarning, match="year"):
+        tree = MetricTree(table, metrics="orders", compare="year")
+    assert tree.compare == "previous"
+
+
 def test_a_decimal_column_draws():
     table = TABLE.with_columns(revenue=pl.col("revenue").cast(pl.Decimal(12, 2)))
     tree = MetricTree(table, metrics="revenue")

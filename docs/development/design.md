@@ -129,8 +129,9 @@ The README lists [the two windows](../../README.md#tree-settings). Only the tabl
 decide them, never how the range was chosen, so a default range read back and assigned again means the
 same. A daily range that runs past the last day ends there: half of June against all of May would read
 as a fall. Days missing at either end do not count if they fall on weekdays the table does not usually
-have rows on. A weekly table has no window a year earlier if 364 days back holds another number of
-its dates, as with a step of three weeks.
+have rows on. In a weekly or monthly table the earlier window is whole
+periods, as many as the later one, or there is none: a year is no whole number of three-week or
+five-year steps.
 
 ### Contributions
 

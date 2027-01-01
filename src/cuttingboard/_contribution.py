@@ -69,9 +69,9 @@ def windows(
     before; or the same ones a year earlier.
 
     None if `before` would start before the table does, if `span` overlaps no period of the
-    table, or if a weekly table has another number of dates a year earlier. A daily table's
-    `before` may start early if it reaches into the table and the days it misses fall on
-    weekdays the table does not usually have rows on.
+    table, or, in a weekly or monthly table, if `before` is not whole periods, as many as
+    `after` holds. A daily table's `before` may start early if it reaches into the table and
+    the days it misses fall on weekdays the table does not usually have rows on.
     """
     first, last = periods[0][0], periods[-1][1]
     if grain == "day":
@@ -106,12 +106,13 @@ def windows(
     if compare == "year":
         year = timedelta(364)
         before = _months_earlier(span, 12) if whole_months else (start - year, end - year)
-        if grain == "week":
-            # A step that does not divide 364 days puts another number of dates in the window.
-            held = [sum(a <= day <= b for day, _ in periods) for a, b in (before, span)]
-            if held[0] != held[1]:
-                return None
-    return (before, span) if _holds(periods, before) else None
+    if grain == "day":
+        fits = _holds(periods, before)
+    else:
+        # A year earlier can fall inside periods, as with a step of three weeks or five years.
+        held = [(a, b) for a, b in periods if before[0] <= a and b <= before[1]]
+        fits = len(held) == j - i and (held[0][0], held[-1][1]) == before
+    return (before, span) if fits else None
 
 
 def _holds(periods: list[Span], span: Span) -> bool:
