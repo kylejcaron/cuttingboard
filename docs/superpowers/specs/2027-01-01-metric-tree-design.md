@@ -30,17 +30,17 @@ It succeeds when:
 | Comparison with the same length before, or a year earlier | same | agent recommended, owner accepted |
 | No red, green or "ns" labels | same; the owner also declined status colours for `CuttingBoard` ("lets not") | agent recommended, owner accepted |
 | Largest values shown, the rest as "Other" | same | agent recommended, owner accepted |
-| **Contributions as data, for an agent to read** | agent | **unconfirmed, question 2** |
+| Contributions as data, for an agent to read | Asked whether an agent should be able to read them: "yes, great idea" | agent recommended, owner accepted |
+| "Unattributed", for parts that do not quite add up to a total column | Asked what the owner's tables hold: "idk whats typical? this is meant to be open source generalizeable" | agent's reading of that answer; to be confirmed with the plan |
 
-### Left out, for the owner to confirm
+### Left out
 
-Nothing here is built, and none of it is settled until the owner answers.
+Asked whether the first version can leave these out, the owner said "sure!" (agent recommended, owner accepted).
 
 | Left out | How often it is wanted | Instead | Could it be included? |
 |---|---|---|---|
-| Driver columns that only roughly add up to their parent, with an "Unattributed" card | Whenever parts come from different sources than the total. Question 1 asks. | Define the parent as a formula of its parts | Yes. coeftable's `DriverTree` does it. |
 | Branches in a report that start closed and can be opened | Reports whose readers want a second path | One tree for each path | Yes, with a small coeftable release. A pre-ticked fold control started a branch closed and opened it on click. |
-| Following the largest mover automatically | Chat replies and scheduled reports | The agent reads the contributions (question 2) and sets `path` | Yes. Power BI has it as "AI splits". |
+| Following the largest mover automatically | Chat replies and scheduled reports | The agent reads `contributions` and sets `path` | Yes. Power BI has it as "AI splits". |
 | Event lines on the small charts | Trees about a launch | `CuttingBoard` with `vlines` beside it | Yes. coeftable draws such lines. |
 | Two open branches at once | Comparing two causes side by side | Two trees | Yes, but each node would then need an address. |
 | Any two date ranges | Before and after a launch, with unequal lengths | A `date_range` starting at the launch | Yes. Sums over unequal lengths would need a per-day rate. |
@@ -94,14 +94,28 @@ MetricTree(
 ```
 
 **Practical?** The user enters the table, the metrics and the drivers. Only the drivers are new.
-Nothing is entered twice: whether drivers add or multiply is worked out from the formulas. Without
+Nothing is entered twice: how drivers combine is worked out from the formulas. Without
 `drivers` the tree splits by breakouts alone, so `MetricTree(cube, metrics="orders")` works.
 
 **Conventional?** `drivers` is Lightdash's word. One open path and a menu on each node are Power BI's.
 It differs from both by showing each part's contribution to a change, which neither page describes.
 
-**Worth it?** Drivers must match their parent exactly. That costs the user a formula where a total
-is its own column. It buys contributions that always add up, with no leftover to explain.
+**Worth it?** Naming the drivers is the one added input, and it is what makes the tree more than a
+breakdown by group. Parts that miss their total are accepted, and the gap is drawn as its own card, so the
+contributions still add up.
+
+An agent reads the same numbers as plain rows, one for each card drawn, top first:
+
+```python
+tree.contributions
+# [{"path": [], "label": "Revenue", "before": 198260.3, "after": 187850.6,
+#   "change": -10409.7, "contribution": None},
+#  {"path": ["drivers", "conversion_rate"], "label": "Conversion rate", "before": 0.0372,
+#   "after": 0.0341, "change": -0.0031, "contribution": -17033.7}, …]
+```
+
+`path` is the path that leads to the card, so it can be assigned to `tree.path`. It is `None` for "Other" and
+"Unattributed", which cannot be followed. A value that is a gap, or a contribution that cannot be worked out, is `None`.
 
 ## The call
 
@@ -114,7 +128,7 @@ is its own column. It buys contributions that always add up, with no leftover to
 |---|---|---|
 | `metric` | the first metric | the metric at the top |
 | `path` | `["drivers"]`, else the first breakout that can split the metric, else `[]` | see below |
-| `date_range` | the last 28 days, 4 weeks or 3 months, or half the table if that is shorter | as for `CuttingBoard` |
+| `date_range` | the last 28 days, 4 weeks or 3 months, or half the table if that is shorter | a start and end date, both included; `[]` is the default range |
 | `compare` | `"previous"` | `"previous"` or `"year"` |
 | `title`, `subtitle` | `""` (written from the numbers) | text |
 
@@ -139,7 +153,8 @@ over the sums of the matching rows, so a ratio is always a ratio of sums.
 - `"year"` is 364 days earlier, which keeps the weekdays in step. For whole calendar months it is the same
   months a year earlier.
 - Weekly and monthly tables use their own periods, whole.
-- The subtitle states both windows.
+- The subtitle states both windows. Whole months can differ in length, which moves a sum by itself: a
+  flat metric is 11% higher in March than in February. The subtitle then adds "(31 days against 28)".
 
 **Contributions** are in the parent's own units: dollars of revenue, points of conversion. They add
 up to the parent's change. With $P_0, P_1$ the parent before and after, and $x$ a child:
@@ -149,30 +164,36 @@ up to the parent's change. With $P_0, P_1$ the parent before and after, and $x$ 
 | Drivers that add or subtract | $\pm(x_1 - x_0)$ |
 | Drivers that multiply or divide | $\pm\dfrac{P_1 - P_0}{\ln P_1 - \ln P_0}\,(\ln x_1 - \ln x_0)$ |
 | Breakout of a metric that adds up across groups | $x_1 - x_0$ |
-| Breakout of a ratio $N/D$, where $w$ is the group's share of $D$ and $r$ its ratio | $\bar w\,(r_1 - r_0) + (\bar r - \bar P)(w_1 - w_0)$, bars meaning the average of before and after |
+| Breakout of a ratio $N/D$, where $n$ and $d$ are the group's top and bottom over the total bottom $D$ | $(n_1 - n_0) - \dfrac{P_0 + P_1}{2}\,(d_1 - d_0)$ |
 
-- **A group missing from one window** has no ratio there. The ratio from the other window is used, which leaves
-  only the effect of its changed share. The sum stays exact.
+- **The ratio row** counts both a group's own rate and its share: a group below the average that grows
+  pulls the total down. It needs no rate for the group, so it stays exact for a group that is new, or has orders but no
+  sessions.
 - **Multiplied drivers need positive values** in both windows, parent included. Otherwise the cards
   are drawn with values and no contributions.
 - **When $P_1 = P_0$** the fraction in the second row is $P_0$, its limit.
 
 **Which split applies** is decided from the formulas, never the data, so filtering the table cannot change it.
-Each formula is evaluated at a few fixed sets of positive numbers:
+The parsed tree of each formula is worked out at a few fixed sets of positive numbers, as the browser does
+for charts. No text is run.
 
-- Drivers fit if adding or subtracting each one, or multiplying or dividing by each one, gives the
-  parent at every set. So `revenue` and `cost` are drivers of `revenue - cost`, and a higher cost
+- Drivers fit exactly if adding or subtracting each one, or multiplying or dividing by each one, gives
+  the parent at every set. So `revenue` and `cost` are drivers of `revenue - cost`, and a higher cost
   counts against it.
+- Otherwise, if the parent and every driver add up across groups, the drivers are taken as parts of a
+  total, such as `new_revenue` and `returning_revenue` of a `revenue` column. What they leave over is a card
+  named "Unattributed", with its own value and contribution. It is not drawn when both read as zero in the parent's
+  format. A part that lowers the total is given as a formula: `Metric("refund_cost", formula="-refunds")`.
 - A metric adds up across groups if $f(a + b) = f(a) + f(b)$.
 - Any other formula is rewritten as one fraction, and is a ratio if the top and the bottom both add up.
   In a check of nine formulas, `100 * a / b` and `(a - c) / b` were ratios and `a * b` was neither.
 - One limit: `a / b - c / b` is not recognised as a ratio, though it equals `(a - c) / b`. The refusal
   suggests writing a ratio as one division.
 
-Drivers that do not fit are refused when the tree is built:
+Any other drivers are refused when the tree is built. Leaving out order value, for example, gives:
 
-> drivers of 'revenue' must combine to it exactly: ['new', 'returning'] do not. If revenue is their
-> total, write it as a formula: Metric('revenue', formula='new + returning')
+> drivers of 'revenue' do not combine to it: multiplying or adding 'sessions' and 'conversion_rate' does not give
+> revenue, and 'conversion_rate' is a ratio, so it cannot be a part of a total
 
 A metric that is neither is not offered breakout splits. A `path` that asks for one is refused, with the reason.
 
@@ -180,8 +201,9 @@ A metric that is neither is not offered breakout splits. A `path` that asks for 
 contribution. The five largest are drawn and the rest are summed into "Other (n)", which has no split menu. A
 value named in `path` is always drawn.
 
-**Small charts** show each card's metric from the start of the earlier window to the end of the later one, at the
-finest grain with 60 points or fewer. Gaps follow the same rules as `CuttingBoard`.
+**Small charts** show each card's metric from the start of the earlier window to the end of the later one. A daily
+table is drawn by day up to 60 days, and beyond that in seven-day sums that end on the last day. Gaps follow the
+same rules as `CuttingBoard`.
 
 ## Drawing
 
@@ -219,9 +241,8 @@ Three private synced traits carry this; everything else synced is a setting. The
 
 ```
 _view     {html: "<div …>",                          # the tree with its menus
-           metrics: [{name, label}], compares: ["previous", "year"],
-           dates: ["2026-01-05", "2026-07-05"],      # first and last day a reader may pick
-           windows: [["2026-05-11", "2026-06-07"], ["2026-06-08", "2026-07-05"]]}
+           metrics: [{name, label}],
+           dates: ["2026-01-05", "2026-07-05"]}      # first and last day a reader may pick
 _request  {id: 3, settings: {path: ["drivers", "conversion_rate", "platform"]}}   # browser to Python
 _refusal  {id: 3, reason: ""}                        # empty when the request was accepted
 ```
@@ -240,7 +261,8 @@ Bad arguments raise `ValueError` with the allowed values. Later assignment raise
 old value. Filtering the table above the widget can cause three cases, so the call warns and falls back, as for
 `CuttingBoard`: a `date_range` wholly outside the table, or one that leaves no room for the window before it, becomes
 the default range; `compare="year"` without data a year earlier becomes `"previous"`. The subtitle states the
-windows used. A table with fewer than two periods raises.
+windows used. Only the call falls back: a later assignment or a reader's pick of the same kind is refused and
+changes nothing. A table with fewer than two periods raises.
 
 ## Practicality audit
 
@@ -249,10 +271,11 @@ windows used. A table with fewer than two periods raises.
 | 1. First use | All dates as the default would leave nothing to compare with | Default to the last 28 days, 4 weeks or 3 months |
 | 2. Real numbers | 50 countries at 206 px a card is over 10,000 px | Five and "Other": 1,252 px |
 | 2. Real numbers | On a 1.1 million row table, building took 3–7 s before (measured for `CuttingBoard`) | The same sums are used, once per build. Each pick sums again; to be timed in the plan. |
-| 3. Routine noise | June (30 days) against the 30 days before starts on 2 May | Whole months compare with whole months |
-| 3. Routine noise | A new market has no earlier rate | Counted as a change in share |
-| 3. Routine noise | The newest day is half loaded, so every sum looks low | Not detected, as in `CuttingBoard`. The README says to end the range on a complete day. |
+| 3. Routine noise | June (30 days) against the 30 days before starts on 2 May | Whole months compare with whole months, and the subtitle says when their lengths differ |
+| 3. Routine noise | A new market has no earlier rate, or has orders and no sessions | The ratio row needs no rate for the group |
+| 3. Routine noise | The newest day is half loaded, so every sum looks low | Not detected: a table that is already summed gives no sign of it. The README says to end the range on a complete day. |
 | 4. Not proven or broken | A zero among multiplied drivers | Values without contributions, not an error |
+| 4. Not proven or broken | Parts miss their total by rounding, refunds or untagged rows | "Unattributed" shows the gap. No limit on its size: the reader sees it. |
 | 5. Recovery | A reader picks dates with no earlier data | The tree stays and the reason is shown |
 | 7. The usual way | Two percentages per card, which coeftable's README spends a paragraph separating | One percentage, the card's own change. Contributions are in the parent's units. |
 
@@ -268,7 +291,7 @@ windows used. A table with fewer than two periods raises.
 src/cuttingboard/_cube.py             + sums between two dates for given breakout values
 src/cuttingboard/_contribution.py     windows, kinds of split, contributions; no table, no HTML
 src/cuttingboard/_metric_tree.py      MetricTree: settings, checks, coeftable cards
-src/cuttingboard/static/metric_tree.js, .css
+src/cuttingboard/static/metric_tree.js    controls and requests; styled by widget.css
 tests/test_contribution.py, tests/test_metric_tree.py, and one journey in tests/test_browser.py
 ```
 
@@ -278,11 +301,11 @@ lasting parts, and this file is removed before the branch merges.
 
 ## Tests
 
-- **Contributions**, rows with hand-worked numbers: each kind of split, a subtracted driver, a new group, "Other", a zero driver. Each
-  row also checks that the parts add up to the change.
+- **Contributions**, rows with hand-worked numbers: each kind of split, a subtracted driver, parts that miss their
+  total, a new group, "Other", a zero driver. Each row also checks that the parts add up to the change.
 - **Windows**, rows: days, a whole month, a year, a weekly table, a monthly table, a short table.
-- **Refusals**, rows: drivers that do not match, a metric that cannot be split, a bad path. One row for the fallback
-  from `"year"`.
+- **Refusals**, rows: drivers that do not match, a metric that cannot be split, a bad path, `"year"` assigned with no
+  earlier year. One row for the call's fallback from `"year"`.
 - **HTML**: a path dims the right cards; no menus or scripts; a value holding `<b>` is escaped.
 - **Browser**, one journey in marimo: pick a split, see it drawn, read `path` back in another cell; then a
   refused date shows its reason.
@@ -294,12 +317,5 @@ Undoing any of these is free before a release.
 - The name `MetricTree`. coeftable has a lower-level one; nobody needs to import both.
 - Contributions in the parent's units. In chat they were percentage points of the parent's change.
 - One path, not a set of open nodes.
-- 364 days for a year, five values, 60 points.
-
-## Questions for the owner
-
-1. A fact: do your tables have totals as their own column beside their parts, such as `revenue` with
-   `new_revenue` and `returning_revenue`, and do the parts match exactly?
-2. Should an agent be able to read the contributions as data, for example `tree.contributions` as a list of rows?
-   Without it, an agent writing the sentence above the tree has to read numbers out of HTML. Recommended.
-3. Is everything under "Left out" fine to leave out of the first version?
+- 364 days for a year, five values, 60 days.
+- "Unattributed" with no size limit. coeftable's `DriverTree` refuses a gap over 20%.
