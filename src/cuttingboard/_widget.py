@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import math
 import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -199,10 +200,16 @@ def _check_slots(settings: dict, breakouts: list[str]) -> list[str]:
 def _check_filters(filters: Filters, breakouts: list[str]) -> None:
     for name, picked in filters.items():
         if name not in breakouts:
-            raise ValueError(f"filters must name breakouts in {_options(breakouts)}; got {name!r}")
-        if isinstance(picked, dict) and list(picked) != ["exclude"]:
             raise ValueError(
-                f"filters[{name!r}] must be a list of values or {{'exclude': values}}; "
+                f"filters must name breakouts in {_options(breakouts)}; got {name!r}. "
+                "A column that is not text, category or yes/no must be named in breakouts="
+            )
+        values = picked
+        if isinstance(picked, dict) and list(picked) == ["exclude"]:
+            values = picked["exclude"]
+        if not (isinstance(values, list) and all(isinstance(value, str) for value in values)):
+            raise ValueError(
+                f"filters[{name!r}] must be a list of text or {{'exclude': a list of text}}; "
                 f"got {picked!r}"
             )
 
@@ -333,7 +340,7 @@ def _keeping_nothing(filters: Filters, breakouts: Mapping[str, list[str]]) -> li
         if all((value in listed) == excluded for value in values):
             more = f" and {len(values) - 10} more" if len(values) > 10 else ""
             found.append(
-                f"filters on {name!r} keep none of its values, "
+                f"filters={{{name!r}: {picked!r}}} keeps none of the values of {name!r}, "
                 f"which are {_options(values[:10])}{more}"
             )
     return found
@@ -464,18 +471,8 @@ class CuttingBoard(anywidget.AnyWidget):
     # The setting replaces the unused `DOMWidget.focus()` method.
     focus = traitlets.List(traitlets.Unicode()).tag(sync=True)  # ty: ignore[incompatible-attribute-override]
     date_range = traitlets.List(traitlets.Unicode()).tag(sync=True)
-    filters = traitlets.Dict(
-        key_trait=traitlets.Unicode(),
-        value_trait=traitlets.Union(
-            [
-                traitlets.List(traitlets.Unicode()),
-                traitlets.Dict(
-                    key_trait=traitlets.Unicode(),
-                    value_trait=traitlets.List(traitlets.Unicode()),
-                ),
-            ]
-        ),
-    ).tag(sync=True)
+    # What it holds is checked by `_check_filters`, whose messages say what is allowed.
+    filters = traitlets.Dict().tag(sync=True)
     vlines = traitlets.Dict(key_trait=traitlets.Unicode(), value_trait=traitlets.Unicode()).tag(
         sync=True
     )
@@ -629,7 +626,8 @@ class CuttingBoard(anywidget.AnyWidget):
         except ValueError as error:
             # Only TraitError makes traitlets roll back a batch of changes.
             raise traitlets.TraitError(str(error)) from None
-        return _without_empty(value) if name == "filters" else value
+        # Copied, so that a list the caller changes later does not change the setting.
+        return _without_empty(copy.deepcopy(value)) if name == "filters" else value
 
     @traitlets.observe("measures", *_SLOTS, "filters")
     def _sum_again(self, _change: Any) -> None:

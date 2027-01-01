@@ -395,9 +395,8 @@ function buildView(spec, data, state, [from, to]) {
   const own = (value) => PALETTE[coloured.values.indexOf(value)];
   const taken = new Set(shown.map(own));
   const free = PALETTE.filter((color) => !taken.has(color)).values();
-  const legend = shown.map((value) => ({ value, color: own(value) ?? free.next().value ?? GRAY }));
-  const colorOf = new Map(legend.map(({ value, color }) => [value, color]));
-  const focus = state.focus.filter((value) => colorOf.has(value));
+  const legend = new Map(shown.map((value) => [value, own(value) ?? free.next().value ?? GRAY]));
+  const focus = state.focus.filter((value) => legend.has(value));
 
   // Raw columns for a list of fixed breakout values (none, one or two); undefined if absent.
   // A key has one entry per breakout in `data.by`; null means summed over it.
@@ -451,7 +450,7 @@ function buildView(spec, data, state, [from, to]) {
     if (focus.length && !focused) return gray(series, 1.2);
     return { ...series, stroke: series.color, width: focused ? 2.4 : 1.8, focused, colored: true };
   };
-  const valueAttrs = (value) => ({ name: value, color: colorOf.get(value), focusable: true });
+  const valueAttrs = (value) => ({ name: value, color: legend.get(value), focusable: true });
 
   const linesOf = (measure, fixed) => {
     if (lineBreakout) {
@@ -834,7 +833,8 @@ function render({ model, el }) {
     set({ focus: focus.includes(value) ? focus.filter((v) => v !== value) : [...focus, value] });
   };
 
-  // An empty list is no filter, so its breakout's key goes; Python takes no empty list.
+  // An empty list is no filter. Python drops it; the key goes here so that the browser's filters
+  // equal the ones sent back.
   const writeFilter = (name, values, exclude) => {
     const next = { ...model.get("filters") };
     if (values.length) next[name] = exclude ? { exclude: values } : values;
@@ -855,8 +855,12 @@ function render({ model, el }) {
     "data-key": `pick:${name}`,
     onclick: () => toggleMenu(name),
   });
-  const dropdown = (name, ...content) =>
-    h("button", { ...opens(name), class: "cb-select" }, h("span", {}, ...content), chevron());
+  const dropdown = (name) => h("button", { ...opens(name), class: "cb-select" }, h("span"), chevron());
+  // The button's name begins with its field, so that "None" is not announced on its own.
+  const showPicked = (button, field, text) => {
+    button.firstChild.textContent = text;
+    button.setAttribute("aria-label", `${field}: ${text}`);
+  };
   // `also` returns further traits to set along with the ticked one.
   const checkbox = (name, text, also = () => ({})) => {
     const onchange = (e) => set({ [name]: e.target.checked, ...also(e.target.checked) });
@@ -890,7 +894,7 @@ function render({ model, el }) {
   const [zeroBox, zeroLabel] = checkbox("include_zero", "Include zero");
   const [incompleteBox, incompleteLabel] = checkbox("include_incomplete", "Incomplete periods");
 
-  const filtersPick = dropdown("filters", "None");
+  const filtersPick = dropdown("filters");
 
   const measuresField = field("Measures", measuresPick);
   const filtersField = field("Filters", filtersPick);
@@ -1048,6 +1052,13 @@ function render({ model, el }) {
       ...(note ? [h("span", { class: "cb-muted" }, note)] : []),
     );
 
+  const tickRow = (key, content, checked, onchange, disabled = false) => {
+    const input = h("input", { type: "checkbox", "data-key": key, onchange });
+    input.checked = checked;
+    input.disabled = disabled;
+    return h("div", { class: "cb-item" }, h("label", {}, input, h("span", {}, ...content)));
+  };
+
   const tickMeasure = (name, input) => {
     const list = selected();
     if (input.checked) setMeasures([...list, name]);
@@ -1061,17 +1072,14 @@ function render({ model, el }) {
     const firstPart = spec.measures.find((measure) => !measure.is_metric);
     for (const measure of spec.measures) {
       if (measure === firstPart) rows.push(h("hr"), h("div", { class: "cb-caption cb-muted" }, "Formula parts"));
-      const input = h("input", {
-        type: "checkbox",
-        "data-key": `measure:${measure.name}`,
-        onchange: (e) => tickMeasure(measure.name, e.target),
-      });
-      input.checked = list.includes(measure.name);
-      const text = h("span", {}, measure.label);
-      const row = h("div", { class: "cb-item" }, h("label", {}, input, text));
+      const content = [measure.label];
       if (!isAdditive(measure)) {
         const formula = formulaText(measure.formula, (column) => partFor(column)?.label);
-        text.append(h("span", { class: "cb-hint cb-muted" }, `= ${formula}`));
+        content.push(h("span", { class: "cb-hint cb-muted" }, `= ${formula}`));
+      }
+      const onchange = (e) => tickMeasure(measure.name, e.target);
+      const row = tickRow(`measure:${measure.name}`, content, list.includes(measure.name), onchange);
+      if (!isAdditive(measure)) {
         const missing = measure.components
           .map((column) => partFor(column)?.name)
           .filter((name) => name && !list.includes(name));
@@ -1125,13 +1133,6 @@ function render({ model, el }) {
     });
   };
 
-  const tickRow = (key, text, checked, onchange, disabled = false) => {
-    const input = h("input", { type: "checkbox", "data-key": key, onchange });
-    input.checked = checked;
-    input.disabled = disabled;
-    return h("div", { class: "cb-item" }, h("label", {}, input, h("span", {}, text)));
-  };
-
   // The open breakout's values in the order of the charts, then those filtered on that the table lacks.
   const filterValues = () => {
     const { values } = breakoutByName.get(openFilter);
@@ -1152,7 +1153,7 @@ function render({ model, el }) {
     filterTicks.replaceChildren(
       ...filterValues()
         .filter((value) => value.toLowerCase().includes(typed))
-        .map((value) => tickRow(`filter-value:${value}`, value, picked.includes(value), onchange(value))),
+        .map((value) => tickRow(`filter-value:${value}`, [value], picked.includes(value), onchange(value))),
     );
   };
   const searchAttrs = { type: "search", class: "cb-search", placeholder: "Search", "data-key": "filter-search" };
@@ -1165,7 +1166,6 @@ function render({ model, el }) {
     menu.querySelector(`[data-key="${CSS.escape(`filter:${name}`)}"]`).focus();
   };
 
-  // Every breakout, with the values of the open one under its name.
   const filterRows = () => {
     const filters = model.get("filters");
     const rows = spec.breakouts.flatMap(({ name, label }) => {
@@ -1184,7 +1184,7 @@ function render({ model, el }) {
       const picked = pickedValues(filter);
       const excluded = picked.length > 0 && !Array.isArray(filter);
       const onExclude = (e) => writeFilter(name, pickedValues(filterOf(model.get("filters"), name)), e.target.checked);
-      const exclude = tickRow("filter-exclude", "Exclude these", excluded, onExclude, !picked.length);
+      const exclude = tickRow("filter-exclude", ["Exclude these"], excluded, onExclude, !picked.length);
       fillTicks();
       // A box with text in it stays, or nothing on screen would say why the list is short.
       const searchable = filterValues().length > SEARCH_FROM || searchBox.value;
@@ -1326,7 +1326,7 @@ function render({ model, el }) {
     settings.hidden = !open;
 
     const { slots, measures } = view;
-    measuresPick.firstChild.textContent = listLabel(measures);
+    showPicked(measuresPick, "Measures", listLabel(measures));
     grainButtons.forEach((button, i) => button.setAttribute("aria-pressed", grains[i] === model.get("grain")));
 
     placement.replaceChildren(...placementRow(slots));
@@ -1356,7 +1356,6 @@ function render({ model, el }) {
     writeFilter(name, []);
   };
 
-  // One chip for each filter in force; a click removes it.
   const drawFilters = () => {
     const filters = model.get("filters");
     const filtered = spec.breakouts.filter(({ name }) => filterOf(filters, name) !== undefined);
@@ -1379,13 +1378,13 @@ function render({ model, el }) {
     });
     filterLine.replaceChildren(...chips);
     filterLine.hidden = !chips.length;
-    filtersPick.firstChild.textContent = filtered.length ? listLabel(filtered) : "None";
+    showPicked(filtersPick, "Filters", filtered.length ? listLabel(filtered) : "None");
   };
 
-  const drawLegend = ({ coloured, legend: values, focus, panels }) => {
+  const drawLegend = ({ coloured, legend: colors, focus, panels }) => {
     chips.hidden = !coloured;
     if (coloured) {
-      const buttons = values.map(({ value, color }) =>
+      const buttons = [...colors].map(([value, color]) =>
         h(
           "button",
           {
@@ -1508,7 +1507,7 @@ function render({ model, el }) {
       }
       if (breakout !== view.coloured) return [value];
       const muted = view.focus.length && !view.focus.includes(value);
-      const color = muted ? "var(--cb-muted)" : view.legend.find((entry) => entry.value === value).color;
+      const color = muted ? "var(--cb-muted)" : view.legend.get(value);
       return [h("span", { style: `color: ${color}` }, value)];
     };
     // With rows and columns both in use, rows are named once, in a heading across the grid.

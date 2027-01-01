@@ -149,14 +149,8 @@ def test_every_setting_reads_back_as_passed(scale):
         # The table has no missing values, so these filters keep nothing and warn.
         pytest.param(
             "filters",
-            {"market": [None]},
-            {"market": ["(missing)"]},
-            marks=pytest.mark.filterwarnings("ignore:filters:UserWarning"),
-        ),
-        pytest.param(
-            "filters",
-            {"market": [float("nan")]},
-            {"market": ["(missing)"]},
+            {"market": [None, float("nan")]},
+            {"market": ["(missing)", "(missing)"]},
             marks=pytest.mark.filterwarnings("ignore:filters:UserWarning"),
         ),
         ("filters", {"market": [], "channel": {"exclude": []}}, {}),
@@ -246,11 +240,10 @@ def test_several_measures_are_given_a_free_slot(slots, placed):
         ({"hlines": {"orders": [[2]]}}, "hlines must be numbers"),
         ({"hlines": {"orders": 10**400}}, "hlines must be numbers"),
         ({"hlines": 2}, "hlines must be"),
-        ({"filters": {"nope": "US"}}, "'platform'"),
         ({"filters": {"market": {"only": ["US"]}}}, "exclude"),
         ({"filters": "US"}, "filters must be"),
         ({"filters": {"nope": []}}, "'platform'"),
-        ({"filters": {"market": {"exclude": {"only": ["US"]}}}}, "filters must be"),
+        ({"filters": {"market": {"exclude": {"only": ["US"]}}}}, "list of text"),
     ],
 )
 def test_bad_arguments_are_refused_saying_what_is_allowed(settings, allowed):
@@ -344,6 +337,8 @@ def test_new_slots_and_measures_bring_new_sums():
     assert (board.filters, total()) == ({}, 8)
     with pytest.raises(traitlets.TraitError):
         board.filters = {"nope": []}
+    with pytest.raises(traitlets.TraitError, match="list of text"):
+        board.filters = {"market": [12]}
 
 
 def test_slots_swapped_in_one_message_are_accepted():

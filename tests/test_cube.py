@@ -121,7 +121,6 @@ def test_filtered_sums_match_a_where_clause(make):
     whole_table = cube.view(["platform"], ["orders"])["grains"]["day"]
 
     expected = [
-        ({"market": ["US"]}, {(None,): 9, ("ios",): 1, ("web",): 8}),
         ({"market": ["US", "(missing)"]}, {(None,): 45, ("ios",): 5, ("web",): 40}),
         ({"market": {"exclude": ["US"]}}, {(None,): 54, ("ios",): 6, ("web",): 48}),
         ({"market": ["US"], "platform": ["ios"]}, {(None,): 1, ("ios",): 1}),

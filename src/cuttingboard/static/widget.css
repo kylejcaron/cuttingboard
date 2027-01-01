@@ -188,7 +188,7 @@
   padding: 4px 4px 4px 20px;
   background: var(--cb-bg);
 }
-.cb-menu:has(.cb-search) { scroll-padding-top: 38px; } /* keyboard focus does not go under it */
+.cb-filter-values input[type="checkbox"] { scroll-margin-top: 42px; } /* focus does not go under it */
 .cb .cb-search {
   box-sizing: border-box;
   width: 100%;

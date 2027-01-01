@@ -20,28 +20,26 @@ _OPERATORS: Final[dict[type[ast.operator], str]] = {
 }
 
 
-def _convert(node: ast.expr, quoted: list[str], columns: list[str]) -> Tree:
+def _convert(node: ast.expr, columns: list[str]) -> Tree:
     """Turn one node of a parsed formula into a tree, collecting columns in order of use.
 
-    ``_[i]`` stands for ``quoted[i]``, the i-th name between backticks.
+    A text constant is a name that stood between backticks.
     """
     match node:
         case ast.BinOp(left=left, op=op, right=right) if type(op) in _OPERATORS:
             return [
                 _OPERATORS[type(op)],
-                _convert(left, quoted, columns),
-                _convert(right, quoted, columns),
+                _convert(left, columns),
+                _convert(right, columns),
             ]
         case ast.UnaryOp(op=ast.USub(), operand=operand):
-            return ["-", 0, _convert(operand, quoted, columns)]
+            return ["-", 0, _convert(operand, columns)]
         case ast.Constant(value=bool()):
             raise ValueError
         case ast.Constant(value=(int() | float()) as value) if math.isfinite(value):
             return value
-        case ast.Name(id=name):
+        case ast.Name(id=name) | ast.Constant(value=str() as name):
             pass
-        case ast.Subscript(value=ast.Name(id="_"), slice=ast.Constant(value=int() as index)):
-            name = quoted[index]
         case _:
             raise ValueError
     if name not in columns:
@@ -58,14 +56,13 @@ def _parse(formula: str) -> tuple[Tree, list[str]]:
     try:
         # Text and the names between backticks, by turns.
         parts = re.split(r"`([^`]+)`", formula)
-        # A "[" of the caller's could pass for a stand-in; a "`" left over has no pair.
-        if any("[" in text or "`" in text for text in parts[::2]):
+        # Quotes of the caller's could pass for a name; a "`" left over has no pair.
+        if any(mark in text for text in parts[::2] for mark in "'\"`"):
             raise ValueError
-        quoted = parts[1::2]
-        parts[1::2] = [f" _[{i}] " for i in range(len(quoted))]
+        parts[1::2] = [f" ({name!r}) " for name in parts[1::2]]
         expression = ast.parse("".join(parts).strip(), mode="eval").body
         columns: list[str] = []
-        tree = _convert(expression, quoted, columns)
+        tree = _convert(expression, columns)
     except (SyntaxError, RecursionError, MemoryError, OverflowError, ValueError):
         raise ValueError(f"formula {formula!r} is not allowed: {allowed}") from None
     if not columns:

@@ -85,7 +85,7 @@ def test_readers_choices_reach_python(page):
 
     expect(printed).to_contain_text("lines=[platform] rows=[] columns=[]")
     ticks = page.locator(".cb-filter-menu")
-    page.get_by_role("button", name="None").click()
+    page.get_by_role("button", name="Filters: None").click()
     ticks.get_by_role("button", name="Market").click()
     ticks.get_by_label("US").check()
     expect(printed).to_contain_text("filters={'market': ['US']} series=2 orders=1786")
@@ -150,7 +150,7 @@ def test_readers_choices_reach_python(page):
 
 
 def test_a_search_in_a_long_list_stays_while_values_are_ticked(page):
-    page.get_by_role("button", name="None").click()
+    page.get_by_role("button", name="Filters: None").click()
     ticks = page.locator(".cb-filter-menu")
     ticks.get_by_role("button", name="Constructor").click()
     search = ticks.get_by_role("searchbox")

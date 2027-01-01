@@ -281,16 +281,15 @@ class Cube:
             has no series.
         """
         filters = filters or {}
-        kept = []
+        frame = self._frame
         for i, name in enumerate(self.breakouts):
             if name in filters:
                 column, picked = nw.col(f"b{i}"), filters[name]
-                kept.append(
+                frame = frame.filter(
                     ~column.is_in(picked["exclude"])
                     if isinstance(picked, dict)
                     else column.is_in(picked)
                 )
-        frame = self._frame.filter(*kept) if kept else self._frame
         names = [f"b{i}" for i, name in enumerate(self.breakouts) if name in by]
         indices = [self._components.index(column) for column in columns]
         sums = [f"{p}{j}" for p in "mn" for j in indices]

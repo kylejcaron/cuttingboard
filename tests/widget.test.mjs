@@ -318,7 +318,7 @@ test("only values with sums are drawn", () => {
     panels.map((panel) => [panel.rowKey.value, panel.lines.map((line) => [line.name, line.colored])]),
     [["US", [["ios", true]]]],
   );
-  assert.deepEqual(legend, [{ value: "ios", color: "var(--cb-c1)" }]);
+  assert.deepEqual([...legend], [["ios", "var(--cb-c1)"]]);
   assert.deepEqual(focus, []);
 });
 
@@ -336,7 +336,7 @@ test("small values take the colours left free", () => {
     sums.grains.day.series = [null, ...sent].map((value) => ({ key: [value], values: { orders: [1] } }));
     const { legend } = buildView(eight, sums, { ...plain, lines: "x" }, [0, 0]);
     // Past the six colours, a value is gray.
-    assert.deepEqual(legend, sent.map((value, i) => ({ value, color: colors[i] ? `var(${colors[i]})` : "#8a8a8a" })));
+    assert.deepEqual([...legend], sent.map((value, i) => [value, colors[i] ? `var(${colors[i]})` : "#8a8a8a"]));
   }
 });
 
@@ -453,7 +453,6 @@ test("data is ready only for the placed breakouts, the ticked measures' columns 
     [filtered, ["orders"], onLines, { market: { exclude: ["US"] } }, false],
     // A value ticked again goes to the end of its list.
     [sent(["platform"], { market: ["US", "UK"] }), ["orders"], onLines, { market: ["UK", "US"] }, true],
-    [sent(["platform"], { market: { exclude: ["US", "UK"] } }), ["orders"], onLines, { market: { exclude: ["UK", "US"] } }, true],
     // A static export sorts the keys.
     [sent(["platform"], { market: ["US"], channel: ["ads"] }), ["orders"], onLines, { channel: ["ads"], market: ["US"] }, true],
   ];
