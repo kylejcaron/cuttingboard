@@ -176,7 +176,7 @@ assert cube.branch(["orders"], {"platform": "ios"}, "market") == {
   - `driver_contributions`: for `"parts"` the caller adds "Unattributed"; this function returns the drivers only.
   - `windows`: for a daily table shift by days, or by months if the span is whole calendar months. For weekly and
     monthly tables the span is every period it overlaps, shifted by whole periods; `"year"` is 364 days or 12 months.
-- [ ] **Step 7: Run and commit.** `uv run pytest tests/test_contribution.py tests/test_cube.py -q`, `make lint`, `make typecheck`.
+- [ ] **Step 7: Run and commit.** `uv run pytest tests/test_contribution.py tests/test_cube.py -q`, `make test-js`, `make lint`, `make typecheck`.
   Expected: pass. Commit "feat: work out how drivers and groups moved a metric".
 
 ### Task 2: The tree as HTML
@@ -213,11 +213,11 @@ class MetricTree(anywidget.AnyWidget):
   - `test_what_filtering_can_cause_falls_back_in_the_call_only`: `compare="year"` warns and reads back `"previous"`; an early
     `date_range` warns and reads back the default; assigning either later raises `TraitError` and changes nothing.
   - `test_assigning_a_metric_resets_the_path`.
-  The next two tests need a longer table: daily, 2025-12-01 to 2026-06-30, built in the test.
-  - `test_labels_and_headings`, rows: a percent contribution reads `"-0.29 pt"`; a currency one `"-$17.0k"`; the title reads "Revenue
-    fell …%"; June against May has a subtitle ending "(30 days against 31)"; after the fallback from `"year"` the subtitle names the
+  - `test_labels_and_headings`: on the module's table, the title, one percent contribution (written like `"-0.29 pt"`) and one currency
+    contribution (like `"-$17.0k"`) against text worked from its constants; after the fallback from `"year"` the subtitle names the
     windows used.
-  - `test_long_spans_are_drawn_in_seven_day_sums`: with the 91 days to 2026-06-30 the small chart has 26 points; with the default range it has 56.
+  - `test_long_ranges`, on a table of one order a day from 2025-12-01 to 2026-06-30: June against May has a subtitle ending "(30 days
+    against 31)"; for 2026-03-31 to 2026-06-29 the small chart has 26 points, and for the default range 56.
   - `test_html_is_complete_on_its_own`: for the four-step path, `to_html()` holds no `<script`, `<select`, `<input`, `<link`, `src=`, `@import` or
     `url(http`; holds
     `&lt;b&gt;UK&lt;/b&gt;` and not `<b>UK</b>`; the text of the chosen cards is not in the muted colour and that of the others is.
