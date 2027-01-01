@@ -329,6 +329,8 @@ def test_a_quarterly_tables_periods_run_to_the_next_one():
         "after": ["2025-04-01", "2025-06-30"],
     }
     assert tree._view["dates"] == ["2024-01-01", "2025-12-31"]
+    with pytest.raises(traitlets.TraitError, match="dates, 2024-01-01 to 2025-12-31"):
+        tree.date_range = ["2026-01-01", "2026-01-31"]
 
 
 def test_rows_say_how_their_numbers_are_written():

@@ -234,7 +234,7 @@ def check_tree_settings(settings: Mapping[str, Any], table: _Table) -> tuple[Spa
         )
     found = _windows(table, span, compare)
     if found is None:
-        first, last = table.cube.dates
+        first, last = table.cube.periods[0][0], table.cube.periods[-1][1]
         if span and not any(
             str(a) <= span[1] and str(b) >= span[0] for a, b in table.cube.periods
         ):
