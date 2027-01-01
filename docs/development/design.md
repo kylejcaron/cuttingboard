@@ -94,8 +94,9 @@ the table's own grain, once for the rows under each split of its path.
   month, and each month is labelled by its first day. Otherwise, if all gaps are multiples of seven
   days it is weekly and keeps its own dates. Such a table offers only its own grain, because weeks do
   not add up to months.
-- **A monthly table's periods** run to the next one, so that the quarters of a quarterly table cover
-  every day between them. The dashboard's views still end each at its month.
+- **A period of several months**, as in a quarterly table, is one month to the cube, which keeps only
+  whether every date is a month's last day. The metric tree widens it to all its months: those up to
+  the date's own if so, else from it on. The dashboard's views end each at its month.
 - **Grains on offer** for a daily table are day, plus week and month where the table has two or more
   whole ones.
 - **Order of values** (and so their colours) is by the first metric's first column, largest first,

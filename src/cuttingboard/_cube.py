@@ -137,7 +137,10 @@ class Cube:
         monthly table, else its first and last date.
     periods
         The table's own periods, in order, each as its first and last day. A weekly
-        table's period is its own date, first and last alike.
+        table's period is its own date, first and last alike, and a monthly table's the
+        month of its date, even where its periods are several months apart.
+    month_ends
+        Whether every date of the table is the last day of its month.
     """
 
     def __init__(
@@ -204,12 +207,8 @@ class Cube:
         self.periods: list[Span] = [
             (date.fromisoformat(start), date.fromisoformat(end)) for start, (end, _) in own.items()
         ]
-        if self.grains[0] == "month" and len(self.periods) > 1:
-            # A period of a quarterly table, say, lasts until the next one starts.
-            step = _months_apart(self.periods[0][0], self.periods[1][0])
-            self.periods = [
-                (start, _month(start + timedelta(31 * (step - 1)))[1]) for start, _ in self.periods
-            ]
+        # Says which way a period of several months lies from its date.
+        self.month_ends = all((day + timedelta(1)).day == 1 for day in distinct)
 
         text = [
             nw.new_series(

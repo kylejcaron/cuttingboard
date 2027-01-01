@@ -216,6 +216,8 @@ The number on a line is how much of the change of the card above it accounts for
 - Drivers that multiply or divide: the log-mean split, by how far the logarithm of each driver moved.
 - Groups of a ratio: each group's change in rate and in share of the total, at their averages over the two windows.
 
+Elsewhere on a card:
+
 - Cards you did not follow are gray.
 - The change is left out when the earlier value is zero, below zero or missing. A value that cannot be worked out shows as `–`.
 - When drivers multiply, every value must be above zero in both windows. Otherwise the cards have values, and their lines have no numbers.
@@ -246,7 +248,7 @@ followed = mo.ui.anywidget(
 followed
 ```
 
-Tip: split by groups first and by drivers after, as in `["platform", "ios", "drivers"]`, and every number stays in the top metric's unit.
+Tip: split by groups first and end with drivers, as in `["platform", "ios", "drivers"]`, and every number on a line stays in the top metric's unit.
 
 A path may end after a split or after a card. `"drivers"` works at any step, for the metric reached there, and each breakout splits once. Only a metric that adds up across groups, or is a ratio, can be split by a breakout.
 
@@ -306,7 +308,7 @@ The two windows:
 - `"previous"` is the same number of days just before. A range of whole months is compared with the whole months before it, June with May, if the table holds them. The subtitle says so when their lengths differ.
 - `"year"` is 364 days earlier, so weekdays line up. Whole months are compared with the same months a year earlier.
 - A range that runs past the last day of a daily table ends on that day.
-- A weekly or monthly table uses its own weeks or months, whole. A quarterly table uses whole quarters. A table dated every three weeks, say, has no `"year"` comparison when 364 days earlier holds another number of dates.
+- A weekly or monthly table uses its own weeks or months, whole. In a table with a date every few months, such as a quarterly one, each date stands for all of those months: the months that end at its date if every date is the last day of its month, else the months that start there. A table dated every three weeks, say, has no `"year"` comparison when 364 days earlier holds another number of dates.
 
 A bad setting raises `ValueError`, and a bad assignment `traitlets.TraitError`, as [for the dashboard](#settings). The call warns and falls back in two cases: a `date_range` outside the table, or with no room for the window before it, becomes the default; `compare="year"` without data a year earlier becomes `"previous"`.
 

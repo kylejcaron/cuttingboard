@@ -320,17 +320,63 @@ def test_a_range_between_a_weekly_tables_dates_holds_none_of_them():
         tree.date_range = between
 
 
-def test_a_quarterly_tables_periods_run_to_the_next_one():
-    quarters = [date(2024 + i // 4, i % 4 * 3 + 1, 1) for i in range(8)]
-    table = pl.DataFrame({"date": quarters, "orders": [1] * 8})
-    tree = MetricTree(table, metrics="orders", date_range=["2025-05-01", "2025-06-30"])
-    assert tree.windows == {
-        "before": ["2025-01-01", "2025-03-31"],
-        "after": ["2025-04-01", "2025-06-30"],
-    }
-    assert tree._view["dates"] == ["2024-01-01", "2025-12-31"]
-    with pytest.raises(traitlets.TraitError, match="dates, 2024-01-01 to 2025-12-31"):
-        tree.date_range = ["2026-01-01", "2026-01-31"]
+_QUARTER_STARTS = [date(2024 + i // 4, i % 4 * 3 + 1, 1) for i in range(6)]
+_QUARTER_ENDS = [day - timedelta(1) for day in [*_QUARTER_STARTS[1:], date(2025, 7, 1)]]
+_SECOND_QUARTER = ["2025-04-01", "2025-06-30"]
+
+
+@pytest.mark.parametrize(
+    ("days", "asked", "before", "sums", "dates"),
+    [
+        pytest.param(
+            _QUARTER_STARTS,
+            _SECOND_QUARTER,
+            ["2025-01-01", "2025-03-31"],
+            (50, 60),
+            ["2024-01-01", "2025-06-30"],
+            id="dated at quarter starts",
+        ),
+        pytest.param(
+            _QUARTER_ENDS,
+            _SECOND_QUARTER,
+            ["2025-01-01", "2025-03-31"],
+            (50, 60),
+            ["2024-01-01", "2025-06-30"],
+            id="dated at quarter ends",
+        ),
+        pytest.param(
+            [date(year, 12, 31) for year in range(2022, 2026)],
+            ["2025-01-01", "2025-12-31"],
+            ["2024-01-01", "2024-12-31"],
+            (30, 40),
+            ["2022-01-01", "2025-12-31"],
+            id="dated at year ends",
+        ),
+        pytest.param(
+            [date(year, 1, 1) for year in (2000, 2005, 2010, 2015)],
+            ["2010-01-01", "2019-12-31"],
+            ["2000-01-01", "2009-12-31"],
+            (30, 70),
+            ["2000-01-01", "2019-12-31"],
+            id="every five years",
+        ),
+    ],
+)
+def test_a_period_of_several_months_covers_them_all(days, asked, before, sums, dates):
+    table = pl.DataFrame({"date": days, "orders": [10 * (i + 1) for i in range(len(days))]})
+    tree = MetricTree(table, metrics="orders", date_range=asked)
+    assert tree.windows == {"before": before, "after": asked}
+    top = tree.contributions[0]
+    assert (top["before"], top["after"]) == sums
+    assert tree._view["dates"] == dates
+    with pytest.raises(traitlets.TraitError, match=f"dates, {dates[0]} to {dates[1]}"):
+        tree.date_range = ["2031-01-01", "2031-01-31"]
+
+
+def test_a_decimal_column_draws():
+    table = TABLE.with_columns(revenue=pl.col("revenue").cast(pl.Decimal(12, 2)))
+    tree = MetricTree(table, metrics="revenue")
+    assert tree.contributions[0]["before"] == 105000
 
 
 def test_rows_say_how_their_numbers_are_written():

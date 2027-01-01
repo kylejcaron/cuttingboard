@@ -24,6 +24,7 @@ from coeftable.theme import Theme
 
 from cuttingboard._contribution import (
     Values,
+    _months_earlier,
     driver_contributions,
     driver_kind,
     format_contribution,
@@ -33,7 +34,7 @@ from cuttingboard._contribution import (
     windows,
     work_out,
 )
-from cuttingboard._cube import Cube, Span
+from cuttingboard._cube import Cube, Span, _months_apart
 from cuttingboard._metric import Metric
 from cuttingboard._widget import (
     _STATIC,
@@ -70,6 +71,7 @@ class _Table:
     """What the data and the metrics offer a tree."""
 
     cube: Cube
+    periods: list[Span]  # the cube's, each covering all the months it stands for
     measures: dict[str, Metric]  # the metrics, then the columns they read
     drivers: dict[str, tuple[list[str], Literal["add", "multiply", "parts"], tuple[int, ...]]]
     labels: dict[str, str]
@@ -124,11 +126,27 @@ class _Node:
         }
 
 
+def _periods(cube: Cube) -> list[Span]:
+    """Give the table's periods in full: a quarter, say, covers its three months.
+
+    A table dated at month ends dates each period at its last month, any other at its first.
+    """
+    if cube.grains[0] != "month":
+        return cube.periods
+    step = _months_apart(cube.periods[0][0], cube.periods[1][0])
+    back, ahead = (step - 1, 0) if cube.month_ends else (0, step - 1)
+    return [
+        (_months_earlier(period, back)[0], _months_earlier(period, -ahead)[1])
+        for period in cube.periods
+    ]
+
+
 def _read(data: Any, arguments: Mapping[str, Any]) -> _Table:
     """Sum the table and check that its drivers combine to their metrics."""
     metrics, cube, columns = _summed(data, arguments)
     table = nw.from_native(data, eager_only=True)
-    if endless := [name for name in columns if (table[name].abs() == math.inf).any()]:
+    endless = [name for name in columns if (table[name].cast(nw.Float64).abs() == math.inf).any()]
+    if endless:
         raise ValueError(
             f"columns {_options(endless)} hold infinite values; replace them with empty values"
         )
@@ -170,7 +188,7 @@ def _read(data: Any, arguments: Mapping[str, Any]) -> _Table:
         combined[name] = (names, *found)
     declared = [metric.name for metric in metrics]
     labels = {name: label for name, label in arguments["labels"].items() if label}
-    return _Table(cube, measures, combined, labels, declared)
+    return _Table(cube, _periods(cube), measures, combined, labels, declared)
 
 
 def _default_path(table: _Table, metric: str) -> list[str]:
@@ -214,7 +232,7 @@ def _check_path(table: _Table, metric: str, path: Sequence[str]) -> None:
 
 def _windows(table: _Table, span: list[str], compare: str) -> tuple[Span, Span] | None:
     chosen = (date.fromisoformat(span[0]), date.fromisoformat(span[1])) if span else None
-    return windows(table.cube.periods, table.cube.grains[0], chosen, compare)
+    return windows(table.periods, table.cube.grains[0], chosen, compare)
 
 
 def check_tree_settings(settings: Mapping[str, Any], table: _Table) -> tuple[Span, Span]:
@@ -234,10 +252,8 @@ def check_tree_settings(settings: Mapping[str, Any], table: _Table) -> tuple[Spa
         )
     found = _windows(table, span, compare)
     if found is None:
-        first, last = table.cube.periods[0][0], table.cube.periods[-1][1]
-        if span and not any(
-            str(a) <= span[1] and str(b) >= span[0] for a, b in table.cube.periods
-        ):
+        first, last = table.periods[0][0], table.periods[-1][1]
+        if span and not any(str(a) <= span[1] and str(b) >= span[0] for a, b in table.periods):
             raise ValueError(
                 f"date_range={span!r} holds none of the table's dates, {first} to {last}"
             )
@@ -306,7 +322,7 @@ def _build(
 ) -> list[_Node]:
     """Walk the path into its cards: the top one, then the children of each split."""
     cube = table.cube
-    periods = cube.periods
+    periods = table.periods
     windowed = (_within(periods, before), _within(periods, after))
 
     def node(
@@ -648,7 +664,7 @@ class MetricTree(anywidget.AnyWidget):
         self._view = {
             "html": self._draw(menus=True),
             "metrics": [{"name": name, "label": _label(name, table.labels)} for name in names],
-            "dates": [str(table.cube.periods[0][0]), str(table.cube.periods[-1][1])],
+            "dates": [str(table.periods[0][0]), str(table.periods[-1][1])],
         }
 
     def _answer(self, change: Any) -> None:
