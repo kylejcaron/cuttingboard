@@ -51,6 +51,7 @@ _KINDS: Final[dict[type, str]] = {
 _WORDS: Final = {
     "metrics": "a column name or Metric, or a list of them",
     "breakouts": "a column name or a list of them",
+    "drivers": "a dict of metrics to a name or a list of names",
     "labels": "a dict of names to display names",
     "date_range": "[] or a start and end date",
     "vlines": "a date, a list of dates, or a dict of dates to labels",
@@ -61,6 +62,9 @@ _ARGUMENTS: Final[dict[str, Any]] = {
     "metrics": traitlets.List(traitlets.Union([traitlets.Unicode(), traitlets.Instance(Metric)])),
     "time": traitlets.Unicode(),
     "breakouts": traitlets.List(traitlets.Unicode()),
+    "drivers": traitlets.Dict(
+        key_trait=traitlets.Unicode(), value_trait=traitlets.List(traitlets.Unicode())
+    ),
     "labels": traitlets.Dict(key_trait=traitlets.Unicode(), value_trait=traitlets.Unicode()),
 }
 # the arguments for which None asks for the default

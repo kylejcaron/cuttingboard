@@ -82,7 +82,8 @@ def windows(
         ``"day"``, ``"week"`` or ``"month"``: what those periods are.
     span
         The first and last day to explain. None takes the last 28 days, 4 weeks or
-        3 months, or half the table if that is shorter.
+        3 months, or half the table if that is shorter. A daily table ends a span that
+        runs past its last day there, unless it would have had no rows on those days.
     compare
         ``"previous"`` or ``"year"``. In a daily table whole calendar months are
         compared with whole months: the ones before, if the table holds them, else
@@ -91,10 +92,11 @@ def windows(
     Returns
     -------
     tuple or None
-        ``(before, after)``. None if `before` would start before the table does, or if
-        `span` overlaps no period of a weekly or monthly table. A daily table's `before`
-        may start early if it reaches into the table and the days it misses fall on
-        weekdays the table does not usually have rows on.
+        ``(before, after)``, with `after` as the dates summed. None if `before` would
+        start before the table does, or if `span` overlaps no period of a weekly or
+        monthly table. A daily table's `before` may start early if it reaches into the
+        table and the days it misses fall on weekdays the table does not usually have
+        rows on.
     """
     if grain == "day":
         if span is None:
@@ -102,6 +104,9 @@ def windows(
             days = min(28, ((last - first).days + 1) // 2)
             span = (last - timedelta(days - 1), last)
         start, end = span
+        last = periods[-1][1]
+        if start <= last < end and not _no_rows_missing(periods, last + timedelta(1), end):
+            span = start, end = start, last
         whole_months = start == _month(start)[0] and end == _month(end)[1]
         if compare == "year":
             shift = timedelta(364)
@@ -138,16 +143,18 @@ def _holds(periods: list[Span], grain: str, span: Span) -> bool:
     """Check that the table reaches back far enough to be summed over `span`."""
     first = periods[0][0]
     return span[0] >= first or (
-        grain == "day" and span[1] >= first and _no_rows_missing(periods, span)
+        grain == "day"
+        and span[1] >= first
+        and _no_rows_missing(periods, span[0], first - timedelta(1))
     )
 
 
-def _no_rows_missing(periods: list[Span], span: Span) -> bool:
-    """Check that a daily table would have no row on the days of `span` before it starts."""
+def _no_rows_missing(periods: list[Span], start: date, end: date) -> bool:
+    """Check that a daily table would have no row on any day from `start` to `end`."""
     _, used = _weekdays([day for day, _ in periods])
     # Seven days hold every weekday, so no more of them need a look.
-    missing = min((periods[0][0] - span[0]).days, 7)
-    return all((span[0] + timedelta(i)).weekday() not in used for i in range(missing))
+    days = min((end - start).days + 1, 7)
+    return all((start + timedelta(i)).weekday() not in used for i in range(days))
 
 
 def _columns(*trees: Tree) -> list[str]:
@@ -320,12 +327,15 @@ def driver_contributions(
     -------
     list
         One contribution per driver, in the parent's units. None where it cannot be
-        worked out. What parts leave over is not included.
+        worked out; a part's gap counts as 0, as it adds nothing to the total. What
+        parts leave over is not included.
     """
     before, after = parent
     if before is None or after is None:
         return [None] * len(drivers)
-    if kind != "multiply":
+    if kind == "parts":
+        return [(y or 0) - (x or 0) for x, y in drivers]
+    if kind == "add":
         return [
             None if x is None or y is None else sign * (y - x)
             for sign, (x, y) in zip(signs, drivers, strict=True)
@@ -450,7 +460,7 @@ def format_value(value: float | None, format: str) -> str:
 
 
 def format_contribution(value: float | None, format: str) -> str:
-    """Write a contribution to a change, with its sign, as the browser does.
+    """Write a contribution to a change, with its sign.
 
     Parameters
     ----------
@@ -463,8 +473,8 @@ def format_contribution(value: float | None, format: str) -> str:
     Returns
     -------
     str
-        For example ``"+0.51 pt"``, ``"-$42.0k"`` or ``"+1.2k"``; a dash for a gap. Zero
-        has no sign.
+        For example ``"+0.51 pt"``, ``"-$42.0k"`` or ``"+1.2k"``; a dash for a gap. What
+        reads as zero has no sign.
     """
     if value is None:
         return "–"
@@ -474,6 +484,6 @@ def format_contribution(value: float | None, format: str) -> str:
         text = _fixed(abs(value) * 100, 2) + " pt"
     else:
         text = format_value(abs(value), format)
-    if value == 0:
+    if not any(digit in text for digit in "123456789"):
         return text
     return ("+" if value > 0 else "-") + text

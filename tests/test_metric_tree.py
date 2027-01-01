@@ -233,8 +233,8 @@ def test_parts_that_miss_their_total_leave_an_unattributed_row():
         old_revenue=pl.when(pl.col("date") < SWITCH).then(pl.col("old_revenue"))
     )
     rows = _main(gap, drivers=PARTS).contributions
-    assert rows[2]["contribution"] is None
-    _check_rows(rows[-1:], [(None, "Unattributed", 2100, 43680, 41580, -8820)])
+    assert [row["contribution"] for row in rows[1:]] == pytest.approx([-12180, -50400, 41580])
+    _check_rows(rows[-1:], [(None, "Unattributed", 2100, 43680, 41580, 41580)])
 
     # Parts that add up, but for rounding, leave no row.
     exact = TABLE.with_columns(revenue=0.3, new_revenue=0.1, old_revenue=0.2)
@@ -313,6 +313,10 @@ _ONE_METRIC = {"metrics": "orders", "drivers": None, "metric": None}
         ({"path": ["country"]}, "split by 'country'"),
         ({"path": ["platform", "tv"]}, "'tv' is not a value"),
         ({"path": ["platform", "ios", "platform"]}, "'platform' twice"),
+        ({"drivers": ["revenue"]}, "drivers must be a dict"),
+        ({"drivers": "revenue"}, "drivers must be a dict"),
+        ({"drivers": {"revenue": 5}}, "drivers must be a dict"),
+        ({"drivers": {"revenue": ["sessions", "sessions"]}}, "names one of them twice"),
         (_ONE_METRIC | {"path": ["drivers"]}, "by 'drivers': it has none"),
         (
             _ONE_METRIC
@@ -343,6 +347,28 @@ def test_what_filtering_can_cause_falls_back_in_the_call_only():
     with pytest.raises(traitlets.TraitError, match="year"):
         tree.compare = "year"
     assert (tree.compare, tree.date_range) == ("previous", ["2026-06-08", "2026-07-05"])
+
+
+def test_a_range_past_the_last_day_ends_there():
+    days = [date(2026, 4, 1) + timedelta(i) for i in range(76)]  # to 15 June
+    table = pl.DataFrame({"date": days, "orders": [100] * len(days)})
+    asked = ["2026-06-01", "2026-06-30"]
+    tree = MetricTree(table, metrics="orders", date_range=asked)
+    assert tree.date_range == ["2026-06-01", "2026-06-15"]
+    assert tree.contributions[0]["change"] == 0
+    tree.date_range = []
+    tree.date_range = asked
+    assert tree.date_range == ["2026-06-01", "2026-06-15"]
+
+
+def test_a_range_between_a_weekly_tables_dates_holds_none_of_them():
+    weeks = [date(2026, 1, 5) + timedelta(weeks=i) for i in range(10)]
+    table = pl.DataFrame({"date": weeks, "orders": [1] * len(weeks)})
+    between = ["2026-01-06", "2026-01-08"]
+    with pytest.warns(UserWarning, match="holds none of the table's dates"):
+        tree = MetricTree(table, metrics="orders", date_range=between)
+    with pytest.raises(traitlets.TraitError, match="holds none of the table's dates"):
+        tree.date_range = between
 
 
 def test_assigning_a_metric_resets_the_path():
@@ -405,10 +431,22 @@ def test_html_is_complete_on_its_own():
     # The line to the followed card is in the text colour, its sibling's gray.
     for label, colour in (("+$21.0k", _THEME.text), ("-$42.0k", _THEME.muted)):
         assert re.search(rf'fill="{re.escape(colour)}"[^>]*>{re.escape(label)}<', drawn), label
-    other = MetricTree(TABLE, metrics="orders", path=["platform", "ios"]).to_html()
-    ids = set(re.findall(r'\bid="([^"]*)"', drawn))
-    assert ids
-    assert not ids & set(re.findall(r'\bid="([^"]*)"', other))
+    # Trees that differ only in a format or in the days of a window share no id either.
+    swapped = TABLE.with_columns(
+        orders=pl.when(pl.col("date") == SWITCH)
+        .then(pl.col("orders") + 1)
+        .when(pl.col("date") == SWITCH + timedelta(1))
+        .then(pl.col("orders") - 1)
+        .otherwise(pl.col("orders"))
+    )
+    trees = [
+        MetricTree(TABLE, metrics="orders"),
+        MetricTree(TABLE, metrics=Metric("orders", format="currency")),
+        MetricTree(swapped, metrics="orders"),
+    ]
+    ids = [set(re.findall(r'\bid="([^"]*)"', tree.to_html())) for tree in trees]
+    assert all(ids)
+    assert len(set().union(*ids)) == sum(map(len, ids))
 
 
 def test_menus_lead_to_paths():

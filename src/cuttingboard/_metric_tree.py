@@ -136,7 +136,7 @@ def _listing(names: Sequence[str]) -> str:
 def _read(
     data: Any,
     metrics: list[Metric],
-    drivers: Mapping[str, Sequence[str]],
+    drivers: dict[str, list[str]],
     time: str,
     breakouts: list[str] | None,
     labels: dict[str, str],
@@ -158,10 +158,11 @@ def _read(
         measures.setdefault(column, Metric(column))
 
     combined = {}
-    for name, listed in drivers.items():
-        names = _listed(listed)
+    for name, names in drivers.items():
         if not names:
             raise ValueError(f"drivers of {name!r} names none: give one or more, or leave it out")
+        if len(set(names)) < len(names):
+            raise ValueError(f"drivers of {name!r} names one of them twice: {_options(names)}")
         for one in (name, *names):
             if one not in measures:
                 raise ValueError(
@@ -245,6 +246,12 @@ def _outside(table: _Table, span: list[str]) -> bool:
     return span[0] > last or span[1] < first
 
 
+def _empty(table: _Table, span: list[str]) -> bool:
+    """Whether the span overlaps no period of the table."""
+    start, end = map(date.fromisoformat, span)
+    return not any(first <= end and last >= start for first, last in table.cube.periods)
+
+
 def check_tree_settings(settings: Mapping[str, Any], table: _Table) -> _Plan:
     """Check the settings of a metric tree together and work out what they draw.
 
@@ -279,6 +286,8 @@ def check_tree_settings(settings: Mapping[str, Any], table: _Table) -> _Plan:
         )
     found = _windows(table, span, compare)
     if found is None:
+        if span and table.cube.grains[0] != "day" and _empty(table, span):
+            raise ValueError(f"date_range={span!r} holds none of the table's dates")
         if compare == "year":
             raise ValueError(
                 "compare='year' needs data a year before the range, which the table does not "
@@ -296,8 +305,8 @@ def _fall_back(table: _Table, span: list[str], compare: str) -> tuple[list[str],
         or (_windows(table, span, compare) or _windows(table, span, "previous")) is None
     ):
         warnings.warn(
-            f"date_range={span!r} is outside the table or has no window before it; "
-            "using the default range",
+            f"date_range={span!r} holds none of the table's dates or has no window before "
+            "them; using the default range",
             stacklevel=3,
         )
         span = []
@@ -631,8 +640,13 @@ class MetricTree(anywidget.AnyWidget):
         subtitle: str = "",
     ) -> None:
         dates = _listed(date_range)
+        if drivers is None:
+            drivers = {}
+        if isinstance(drivers, Mapping):
+            drivers = {name: _listed(names) for name, names in drivers.items()}
         arguments = {
             "metrics": _listed(metrics),
+            "drivers": drivers,
             "time": time,
             "breakouts": None if breakouts is None else _listed(breakouts),
             "labels": dict(labels or {}) if isinstance(labels, Mapping | None) else labels,
@@ -647,7 +661,7 @@ class MetricTree(anywidget.AnyWidget):
         table = _read(
             data,
             _metric_list(typed["metrics"]),
-            drivers or {},
+            typed["drivers"],
             typed["time"],
             typed["breakouts"],
             typed["labels"],
@@ -736,7 +750,10 @@ class MetricTree(anywidget.AnyWidget):
                 )
             )
         # Ids that differ between trees, so that two on one page do not share any.
-        content = [[node.row() for node in nodes], self._settings(), title, subtitle, menus]
+        cards = [
+            (node.row(), self._table.measures[node.metric].format, node.series) for node in nodes
+        ]
+        content = [cards, self._settings(), title, subtitle, menus]
         digest = hashlib.sha256(json.dumps(content).encode()).hexdigest()
         graph = Graph(
             nodes=tuple(

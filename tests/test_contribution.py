@@ -11,6 +11,7 @@ from cuttingboard._contribution import (
     Values,
     driver_contributions,
     driver_kind,
+    format_contribution,
     format_value,
     group_contributions,
     group_kind,
@@ -158,6 +159,22 @@ WEEKDAYS = _daily(date(2026, 1, 1), date(2026, 7, 3), weekdays_only=True)
             "previous",
             (("2026-08-01", "2026-08-31"), ("2026-09-01", "2026-09-30")),
         ),
+        # A range that runs past the last day of data ends there.
+        (
+            _daily(date(2026, 5, 1), date(2026, 6, 15)),
+            "day",
+            ("2026-06-01", "2026-06-30"),
+            "previous",
+            (("2026-05-17", "2026-05-31"), ("2026-06-01", "2026-06-15")),
+        ),
+        # A weekend after a Friday end is no day the table would have had.
+        (
+            _daily(date(2026, 3, 2), date(2026, 5, 29), weekdays_only=True),
+            "day",
+            ("2026-05-01", "2026-05-31"),
+            "previous",
+            (("2026-04-01", "2026-04-30"), ("2026-05-01", "2026-05-31")),
+        ),
         # The weekend before a Monday start holds none of the table.
         (
             _daily(date(2026, 8, 3), date(2026, 9, 30), weekdays_only=True),
@@ -276,6 +293,12 @@ def _groups(formula, *groups):
             [0.207944, -0.207944],
             id="multiply, parent unchanged but for rounding",
         ),
+        pytest.param(
+            _drivers,
+            ("parts", (1, 1), (1000, 2000), (1000, 1000), (None, 1000)),
+            [0, 1000],
+            id="parts, one launched",
+        ),
         pytest.param(_groups, ("a", _sums(a=(10, 14)), _sums(a=(5, 3))), [4, -2], id="sum"),
         pytest.param(
             _groups,
@@ -332,6 +355,19 @@ def test_contributions_add_up_to_the_change(split, inputs, expected):
 )
 def test_contributions_that_cannot_be_worked_out(split, inputs, expected):
     assert split(*inputs)[0] == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "format", "text"),
+    [
+        (-0.00001, "percent", "0.00 pt"),
+        (0.00001, "percent", "0.00 pt"),
+        (-0.0001, "percent", "-0.01 pt"),
+        (-0.004, "currency", "-$0.004"),
+    ],
+)
+def test_a_contribution_has_a_sign_only_if_it_does_not_read_as_zero(value, format, text):
+    assert format_contribution(value, format) == text
 
 
 def test_numbers_read_as_in_the_browser():
