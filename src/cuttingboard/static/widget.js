@@ -265,6 +265,16 @@ function listLabel([a, b, ...rest]) {
   return b ? `${a.label} and ${b.label}` : a.label;
 }
 
+// A formula as a reader sees it: columns by their labels, and ÷ and × for the signs.
+function formulaText(formula, labelOf) {
+  return formula.replace(/`([^`]+)`|\b[A-Za-z_]\w*|[*/]/g, (found, quoted) => {
+    if (found === "/") return "÷";
+    if (found === "*") return "×";
+    const column = quoted ?? found;
+    return labelOf(column) ?? column;
+  });
+}
+
 // A measure that is one column as it is adds up, so it can be a share; a formula cannot.
 const isAdditive = (measure) => typeof measure.tree === "string";
 
@@ -1005,10 +1015,7 @@ function render({ model, el }) {
       const text = h("span", {}, measure.label);
       const row = h("div", { class: "cb-item" }, h("label", {}, input, text));
       if (!isAdditive(measure)) {
-        const formula = measure.formula
-          .replaceAll("/", "÷")
-          .replaceAll("*", "×")
-          .replace(/\b[A-Za-z_]\w*/g, (column) => partFor(column)?.label ?? column);
+        const formula = formulaText(measure.formula, (column) => partFor(column)?.label);
         text.append(h("span", { class: "cb-hint cb-muted" }, `= ${formula}`));
         const missing = measure.components
           .map((column) => partFor(column)?.name)
@@ -1436,6 +1443,6 @@ function render({ model, el }) {
 }
 
 export {
-  evaluate, formatGiven, formatValue, smooth, niceTicks, logTicks, deoverlap, fitLabels, selection, repairSlots, assignSlot, isReady, buildView, timeTicks, placeLineLabels,
+  evaluate, formatGiven, formatValue, smooth, niceTicks, logTicks, deoverlap, fitLabels, selection, repairSlots, assignSlot, isReady, buildView, timeTicks, placeLineLabels, formulaText,
 };
 export default { render };

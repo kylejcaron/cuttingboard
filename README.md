@@ -102,7 +102,7 @@ ratios = mo.ui.anywidget(
 ratios
 ```
 
-A formula may use `+ - * /`, a leading minus, brackets, numbers and column names. Anything else is refused. It is read as text and never run as code. A column whose name is not a Python identifier, such as `Revenue ($)`, can be a metric but cannot appear in a formula.
+A formula may use `+ - * /`, a leading minus, brackets, numbers and column names. Anything else is refused. It is read as text and never run as code. Put backticks around a column name that is not a plain word, as in ``"`orders.count` / sessions"``. A name that holds a backtick cannot be used.
 
 Smoothing a ratio smooths its parts, then divides them.
 

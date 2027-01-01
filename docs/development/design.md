@@ -106,8 +106,12 @@ such as "active subscribers at the end of the day"; such a table should be used 
 `+ - * /`, a leading minus, brackets, numbers and column names. Python parses the text with `ast` and accepts only
 those node types, giving a small tree such as `["/", "orders", "sessions"]`. The browser walks the
 tree. Neither side evaluates text. Anything else is refused at construction, naming the formula and
-what is allowed. Column names that are not Python identifiers can be used as metrics without a
-formula, not inside one.
+what is allowed.
+
+A column name that is not a plain word goes between backticks: ``"`orders.count` / sessions"``. Such
+a name is taken as it stands, and the tree and the components hold it without the backticks. A name
+that holds a backtick cannot be used. Under a formula, the measures menu shows each column by its
+label and leaves a `/` or `*` inside a name alone.
 
 A missing part, or division by zero, gives a gap. Smoothing applies to the parts before the formula,
 so a smoothed ratio is the ratio of smoothed parts.

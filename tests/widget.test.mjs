@@ -8,6 +8,7 @@ import {
   deoverlap,
   evaluate,
   fitLabels,
+  formulaText,
   formatGiven,
   formatValue,
   isReady,
@@ -57,6 +58,16 @@ test("the selected periods are those overlapping the date range", () => {
   for (const [dates, ends, range, expected] of rows) {
     assert.deepEqual(selection(dates, ends, range), expected, JSON.stringify(range));
   }
+});
+
+test("a formula is shown with labels, and signs inside a name are left alone", () => {
+  const labels = { a: "A", "orders.count": "Orders" };
+  const rows = [
+    ["a / b * 2", "A ÷ b × 2"],
+    ["`a/b` - a", "a/b - A"],
+    ["`orders.count` / `Revenue ($)`", "Orders ÷ Revenue ($)"],
+  ];
+  for (const [formula, text] of rows) assert.equal(formulaText(formula, (column) => labels[column]), text);
 });
 
 test("ticks and label spacing", () => {
