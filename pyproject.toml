@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "cuttingboard"
 version = "0.1.0.dev0"
-description = "An anywidget dashboard for time series and panel data, shown in marimo."
+description = "Time series dashboards and metric trees for panel data, shown in marimo."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"

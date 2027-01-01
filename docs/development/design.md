@@ -6,7 +6,8 @@ For people changing the code. The [README](../../README.md) is for people using 
 
 An analyst, or an agent writing a marimo notebook, has a table of measures by date and
 dimension. One call turns it into charts that a reader can re-cut without more code. The call
-decides what the reader sees first.
+decides what the reader sees first. A second call, `MetricTree`, says which drivers and groups of
+the same table moved a metric.
 
 It succeeds when:
 
@@ -63,13 +64,14 @@ Settings, each a constructor argument and a synced trait of the same name:
 | `show_settings` | `True` | |
 
 When a reader switches the grain in the card, the browser also sets `smooth_window` to that grain's
-default, so the window read back is always the one drawn. Python holds the windows on offer
+default, so the window read back is always the one drawn. Python holds the smoothing windows on offer
 (7 and 28 days, 4 and 13 weeks, 3 and 12 months; the first is the default) and sends them in `_spec`.
 
 ## Sums
 
 The Python side reduces the table once, at construction, to one row per date and combination of
-breakouts. For each view it sums that to the breakouts placed in the slots.
+breakouts. For each view it sums that to the breakouts placed in the slots. A metric tree sums it at
+the table's own grain, once for the rows under each split of its path.
 
 - **Null measures** are skipped. If every value behind a point is null, or there are no rows, the
   point is a gap and not a zero. This is what SQL `SUM` with `GROUP BY` returns.
@@ -112,9 +114,69 @@ formula, not inside one.
 A missing part, or division by zero, gives a gap. Smoothing applies to the parts before the formula,
 so a smoothed ratio is the ratio of smoothed parts.
 
+## The metric tree
+
+It is shown in a live notebook, in a finished report and in a chat reply. The last two are plain
+HTML with nothing running, so Python works out and draws the whole tree, and all three show the same
+one. Every choice a reader can make is a setting that can be assigned and read back.
+
+### Windows
+
+Two windows of dates are compared. Only the table's dates and the range decide them, never which
+range was chosen or how, so a default range read back and assigned again means the same.
+
+- The default is the last 28 days, 4 weeks or 3 months, or half the table if that is shorter.
+- `"previous"` is the same number of days before; for a range of whole calendar months, the whole
+  months before, if the table holds them. `"year"` is 364 days earlier, which keeps weekdays in step,
+  or the same months a year earlier for whole months.
+- A daily range that runs past the last day ends there: half of June against all of May would read
+  as a fall. Days missing at either end do not count if they fall on weekdays the table does not
+  usually have rows on.
+- Weekly and monthly tables use their own periods, whole.
+
+### Contributions
+
+A card's value is its metric's formula over the sums of its rows. A line's number is in the
+parent's units, and the numbers under a card add up to the parent's change. With `P0`, `P1` the
+parent before and after, and `x` a child:
+
+| Split | Contribution |
+|---|---|
+| Drivers that add or subtract | `±(x1 − x0)` |
+| Drivers that multiply or divide | `±(P1 − P0) / (ln P1 − ln P0) × (ln x1 − ln x0)` |
+| Groups of a metric that adds up across groups | `x1 − x0` |
+| Groups of a ratio `N/D`, with `n`, `d` the group's top and bottom over the total bottom `D` | `(n1 − n0) − (P0 + P1) / 2 × (d1 − d0)` |
+
+- The ratio row counts a group's own rate and its share. It needs no rate for the group, so a new
+  group, or one with a top and no bottom, is still exact.
+- The log split shares a product's change in a way that does not depend on the order of the
+  drivers. As `P1` nears `P0` the fraction is `P0`. It needs positive values.
+- "Unattributed" is what parts of a total leave over. A part with no rows counts as 0, so that a
+  product launched in the later window explains its own growth.
+
+### How a split is chosen
+
+From the formulas alone, so that filtering the table cannot change it. Each formula's tree is worked
+out at fixed sets of positive numbers; no text is run.
+
+- Drivers fit if signs of 1 or −1 make them add, or multiply, to the parent at every set.
+- Else, if the parent and every driver add up across groups (`f(a + b) = f(a) + f(b)`), they are
+  parts of a total. Any other drivers are refused.
+- A breakout splits a metric that adds up, or a ratio: a formula that rewrites to one fraction
+  whose top and bottom both add up. `a / b - c / b` is not recognised.
+
+### Drawing
+
+Cards, lines and HTML come from coeftable's `Card` and `Graph`, given labels and numbers already
+worked out. Its `DriverTree` is not used: it refuses splits of a ratio and would redo the arithmetic.
+All text from the table is escaped by coeftable; the title and subtitle are escaped here. The HTML
+follows the page's `color-scheme` and does not set one, so that it cannot disagree with the page
+around it.
+
 ## How the two sides talk
 
-Two private synced traits carry data to the browser; everything else synced is a setting.
+`CuttingBoard` sends data to the browser in two private synced traits; everything else it syncs is a
+setting.
 
 ```
 _spec  {measures: [{name, label, formula, tree, components, format, is_metric}],
@@ -182,6 +244,9 @@ building took 0.06–0.10 s and eight views 0.16–0.53 s; on 1.1 million rows b
 
 ## Checks on settings
 
+`MetricTree` has `check_tree_settings(settings, table)`, used in the same way by the call, by an
+assignment and by a pick. The rest of this section is about `CuttingBoard`.
+
 One function, `check_settings(settings, spec)`, holds every rule and names the allowed values in its
 message. The constructor calls it and raises `ValueError`. Assigning a trait later goes through the
 same function and raises `traitlets.TraitError`, leaving the old value. Rules: known names; at most
@@ -203,8 +268,8 @@ columns if rows is taken. If both hold breakouts it raises.
 
 ### The metric tree
 
-`MetricTree` draws in Python: the browser shows HTML and asks for changes. Three private synced
-traits carry that; everything else synced is a setting.
+The browser shows the HTML that Python drew and asks for changes. Three private synced traits carry
+that; everything else synced is a setting.
 
 ```
 _view     {html: "<div …>",                          # the tree with its "Split by" menus

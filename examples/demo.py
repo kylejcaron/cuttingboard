@@ -11,7 +11,7 @@
 # cuttingboard = { path = "..", editable = true }
 # ///
 # From the root of a checkout: uvx marimo run --sandbox examples/demo.py
-"""Five dashboards on made-up data of an online shop."""
+"""Five dashboards and a metric tree on made-up data of an online shop."""
 
 import marimo
 
@@ -28,9 +28,9 @@ def _():
     import numpy as np
     import polars as pl
 
-    from cuttingboard import CuttingBoard, Metric
+    from cuttingboard import CuttingBoard, Metric, MetricTree
 
-    return CuttingBoard, Metric, date, mo, np, pl, product
+    return CuttingBoard, Metric, MetricTree, date, mo, np, pl, product
 
 
 @app.cell(hide_code=True)
@@ -38,8 +38,9 @@ def _(mo):
     mo.md("""
     # cuttingboard
 
-    Five dashboards on the made-up data of an online shop: a year of days by platform, market and
-    channel. One thing is wrong in it: conversion on iOS falls from 5 June 2026.
+    Five dashboards and a metric tree on the made-up data of an online shop: a year of days by
+    platform, market and channel. One thing is wrong in it: conversion on iOS falls from
+    5 June 2026.
 
     Every chart can be re-cut in its settings card. Click a square of the layout map to move a
     breakout to the lines, the rows or the columns.
@@ -272,6 +273,39 @@ def _(CuttingBoard, metrics, mo, shop):
         )
     )
     mo.show_code(share_view, position="above")
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md("""
+    ## Why revenue moved
+
+    The last 28 days against the 28 before, split into sessions, conversion rate and the value of a
+    conversion, then conversion rate by platform. Pick another split on any card.
+    """)
+    return
+
+
+@app.cell
+def _(Metric, MetricTree, metrics, mo, shop):
+    tree_view = mo.ui.anywidget(
+        MetricTree(
+            shop,
+            metrics=[
+                *metrics,
+                Metric(
+                    "value_per_conversion",
+                    formula="revenue / sessions_with_an_order",
+                    format="currency",
+                ),
+            ],
+            metric="revenue",
+            drivers={"revenue": ["sessions", "conversion_rate", "value_per_conversion"]},
+            path=["drivers", "conversion_rate", "platform", "ios"],
+        )
+    )
+    mo.show_code(tree_view, position="above")
     return
 
 
