@@ -115,7 +115,8 @@ assert cube.branch(["orders"], {"platform": "ios"}, "market") == {
   for a pair of 30 values over three years, and a path can hold more than two breakouts.
 - [ ] **Step 4: Write the failing arithmetic tests** in `tests/test_contribution.py`, as tables of rows.
 
-  `test_windows`, rows `(table, span, compare, before, after)`:
+  `test_windows`, rows `(table, span, compare, before, after)`. A weekly table's period is its own date, first and last day alike,
+  as `_grains` already has it:
 
 | Table | Span | Compare | Before | After |
 |---|---|---|---|---|
@@ -138,6 +139,7 @@ assert cube.branch(["orders"], {"platform": "ios"}, "market") == {
 | `revenue` | `sessions`, `orders / sessions`, `revenue / orders` | `("multiply", (1, 1, 1))` |
 | `orders / sessions` | `orders`, `sessions` | `("multiply", (1, -1))` |
 | `revenue - cost` | `revenue`, `cost` | `("add", (1, -1))` |
+| `revenue - cost` | `revenue`, `(revenue - cost) / revenue` | `("multiply", (1, 1))` |
 | `revenue` | `new`, `returning` | `("parts", (1, 1))` |
 | `revenue` | `sessions`, `orders / sessions` | `None` |
 
@@ -156,17 +158,19 @@ assert cube.branch(["orders"], {"platform": "ios"}, "market") == {
 
   Two more rows expect `[None, None]`: a multiplied driver that is 0 before, and a parent that is a gap.
 
-  `test_numbers_read_as_in_the_browser` reads `tests/number_cases.json`: `{"format": [[value, format, text]], "formula": [[formula,
-  columns, value]]}`. Move the `formatValue` and `evaluate` rows of `tests/widget.test.mjs` there and read the file in both suites. Add
-  `[2.5e3, "number", "2.5k"]`, a tie (`[0.125, "currency", "$0.13"]`), and `[999960, "number", "1.0M"]`. JavaScript's `toFixed` rounds ties
-  up, so use `Decimal(value).quantize(…, ROUND_HALF_UP)` in Python.
+  `test_numbers_read_as_in_the_browser` reads `tests/number_cases.json`: `{"format": [[value, format, text]], "formula": [[tree,
+  columns, values]]}`. Formula rows keep the browser's shape, parsed trees with a list per column and a list of results; the Python test
+  calls `work_out` once for each position. Move the `formatValue` and `evaluate` rows of `tests/widget.test.mjs` there and read the file in
+  both suites. Add a tie, `[0.125, "currency", "$0.13"]`. JavaScript's `toFixed` rounds ties up, so use
+  `Decimal(value).quantize(…, ROUND_HALF_UP)` in Python.
 
 - [ ] **Step 5: Run them.** `uv run pytest tests/test_contribution.py -q`. Expected: import error.
 - [ ] **Step 6: Implement `_contribution.py`.**
   - `group_kind` and `driver_kind` compare values at three fixed sets of positive numbers, one per column, drawn from
     `random.Random(0)`, with `math.isclose(rel_tol=1e-9)`. `"ratio"`: rewrite the tree as one (top, bottom) pair, then both must add up.
   - `driver_kind` finds the signs by solving, not searching, so the number of drivers has no limit. With `n` drivers, take `n` sets of
-    numbers, and solve the `n` linear equations "parent = sum of sign × driver" by elimination. For multiplying, do the same with logarithms.
+    numbers, and solve the `n` linear equations "parent = sum of sign × driver" by elimination. For multiplying, do the same with logarithms,
+    using only sets where the parent and every driver are above zero; no such set in 200 draws means they do not multiply.
     Accept only if every solution is 1 or −1 and two more sets agree. Otherwise `"parts"` if the parent and all drivers are
     `"sum"`, else `None`. Add a row with ten columns that are parts of `revenue`, and one with ten columns subtracted in a formula.
   - `driver_contributions`: for `"parts"` the caller adds "Unattributed"; this function returns the drivers only.
@@ -209,10 +213,11 @@ class MetricTree(anywidget.AnyWidget):
   - `test_what_filtering_can_cause_falls_back_in_the_call_only`: `compare="year"` warns and reads back `"previous"`; an early
     `date_range` warns and reads back the default; assigning either later raises `TraitError` and changes nothing.
   - `test_assigning_a_metric_resets_the_path`.
+  The next two tests need a longer table: daily, 2025-12-01 to 2026-06-30, built in the test.
   - `test_labels_and_headings`, rows: a percent contribution reads `"-0.29 pt"`; a currency one `"-$17.0k"`; the title reads "Revenue
     fell …%"; June against May has a subtitle ending "(30 days against 31)"; after the fallback from `"year"` the subtitle names the
     windows used.
-  - `test_long_spans_are_drawn_in_seven_day_sums`: with a 91-day range the small chart has 26 points, without it one a day.
+  - `test_long_spans_are_drawn_in_seven_day_sums`: with the 91 days to 2026-06-30 the small chart has 26 points; with the default range it has 56.
   - `test_html_is_complete_on_its_own`: for the four-step path, `to_html()` holds no `<script`, `<select`, `<input`, `<link`, `src=`, `@import` or
     `url(http`; holds
     `&lt;b&gt;UK&lt;/b&gt;` and not `<b>UK</b>`; the text of the chosen cards is not in the muted colour and that of the others is.
