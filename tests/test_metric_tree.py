@@ -318,6 +318,7 @@ _ONE_METRIC = {"metrics": "orders", "drivers": None, "metric": None}
     [
         ({"drivers": {"revenue": ["sessions", "conversion_rate"]}}, re.escape(_WRONG_DRIVERS)),
         ({"drivers": {"revenue": ["nope"]}}, "'nope', which is not a metric"),
+        ({"drivers": {"conversion_rate": []}}, "drivers of 'conversion_rate' names none"),
         ({"path": ["country"]}, "split by 'country'"),
         ({"path": ["platform", "tv"]}, "'tv' is not a value"),
         ({"path": ["platform", "ios", "platform"]}, "'platform' twice"),

@@ -174,6 +174,8 @@ def _read(
     combined = {}
     for name, listed in drivers.items():
         names = _listed(listed)
+        if not names:
+            raise ValueError(f"drivers of {name!r} names none: give one or more, or leave it out")
         for one in (name, *names):
             if one not in measures:
                 raise ValueError(
