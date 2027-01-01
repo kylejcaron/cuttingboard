@@ -230,6 +230,16 @@ sequenceDiagram
   refused request changes nothing and answers with the reason; anything malformed is refused the
   same way. A request with a metric and no path gets that metric's default path.
 - `_view` is rebuilt once per change, whether the reader or Python made it.
+- The browser sends a pick of a menu at once, and dates 600 ms after the last edit of either
+  field, once both are set and in order; a pick made before that takes the waiting dates along.
+  "From" after "To" is said and not sent.
+- marimo keeps only the newest value of `_request` while Python is busy. So a request with no
+  answer yet (`_refusal.id` differs from `_request.id`) is sent again merged with the next one,
+  the newer values winning; a new metric without a path drops an unanswered path.
+- If no answer comes within 10 seconds, as in a static export where there is no Python, the tree
+  is undimmed, the controls are set back and a line says so. A late answer is still applied.
+- A redraw keeps the sideways scroll and the focused menu. Edited date fields are left alone
+  until Python accepts a date range or changes `date_range`.
 - Each option of a "Split by" menu holds, as JSON, the path it leads to, and the first option is the
   card's own path. The browser needs no rules about paths, dates or comparisons.
 
@@ -245,7 +255,7 @@ calculate are exported and tested with Node's own test runner.
 ## Files
 
 ```
-src/cuttingboard/__init__.py      CuttingBoard, Metric
+src/cuttingboard/__init__.py      CuttingBoard, Metric, MetricTree
 src/cuttingboard/_metric.py       Metric, formula parsing
 src/cuttingboard/_cube.py         table in, sums out
 src/cuttingboard/_widget.py       CuttingBoard, check_settings
@@ -253,6 +263,7 @@ src/cuttingboard/_metric_tree.py  MetricTree, check_tree_settings
 src/cuttingboard/_contribution.py windows, kinds of split, contributions
 src/cuttingboard/static/          widget.js, metric_tree.js, widget.css
 examples/demo.py                  marimo notebook on synthetic data
-tests/                            test_metric, test_cube, test_widget, widget.test.mjs, slot_cases.json,
+tests/                            test_metric, test_cube, test_widget, test_contribution, test_metric_tree,
+                                  widget.test.mjs, slot_cases.json, number_cases.json,
                                   test_browser and the notebook it serves, browser_app
 ```

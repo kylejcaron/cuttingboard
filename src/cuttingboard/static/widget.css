@@ -316,10 +316,10 @@
 
 /* The controls above a metric tree. */
 .cb-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin-bottom: 12px; }
-.cb .cb-field { display: flex; flex-direction: column; gap: 4px; margin: 0; font-weight: 400; }
-.cb .cb-field > span { color: var(--cb-muted); font-size: 12px; }
-.cb .cb-field select,
-.cb .cb-field input {
+.cb .cb-tree-field { display: flex; flex-direction: column; gap: 4px; margin: 0; font-weight: 400; }
+.cb .cb-tree-field > span { color: var(--cb-muted); font-size: 12px; }
+.cb .cb-tree-field select,
+.cb .cb-tree-field input {
   box-sizing: border-box;
   height: 30px;
   margin: 0;

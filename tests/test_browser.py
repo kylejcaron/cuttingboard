@@ -166,10 +166,10 @@ def test_a_readers_split_reaches_python(page):
     expect(compare).to_have_value("previous")
     expect(printed).to_contain_text(kept)
 
-    start = page.get_by_label("From")
+    start = page.get_by_label("From", exact=True)
     start.fill("2026-06-04")  # no room for as many days before it
     expect(reason).to_contain_text("no window of the same length")
-    expect(start).to_have_value("2026-06-17")
+    expect(start).to_have_value("2026-06-04")  # what was typed stays beside the reason
     expect(printed).to_contain_text(kept)
 
     start.fill("2026-06-24")
@@ -180,4 +180,20 @@ def test_a_readers_split_reaches_python(page):
     end = page.get_by_label("To", exact=True)
     end.fill("2026-07-05")  # past the last day
     expect(end).to_have_value("2026-06-30")
+    expect(page.locator(".cb-tree.cb-waiting")).to_have_count(0)
+
+    # Moving the range earlier, From first: the pair in between is refused and To completes it.
+    start.fill("2026-06-10")
+    expect(reason).to_contain_text("no window of the same length")
+    end.fill("2026-06-14")
+    expect(printed).to_contain_text("dates=['2026-06-10', '2026-06-14']")
+    expect(reason).to_be_hidden()
+
+    # Two picks made while Python is busy with a cell of the notebook are both applied.
+    metric = page.locator(".cb-controls select").first
+    metric.select_option(label="Double orders")
+    expect(printed).to_contain_text("metric=double_orders path=['platform']")
+    metric.select_option(label="Orders")
+    cards.first.get_by_label("Split by").select_option(label="Market")
+    expect(printed).to_contain_text("metric=orders path=['market'] ")
     expect(page.locator(".cb-tree.cb-waiting")).to_have_count(0)
