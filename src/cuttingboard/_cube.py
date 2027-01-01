@@ -204,6 +204,12 @@ class Cube:
         self.periods: list[Span] = [
             (date.fromisoformat(start), date.fromisoformat(end)) for start, (end, _) in own.items()
         ]
+        if self.grains[0] == "month" and len(self.periods) > 1:
+            # A period of a quarterly table, say, lasts until the next one starts.
+            step = _months_apart(self.periods[0][0], self.periods[1][0])
+            self.periods = [
+                (start, _month(start + timedelta(31 * (step - 1)))[1]) for start, _ in self.periods
+            ]
 
         text = [
             nw.new_series(

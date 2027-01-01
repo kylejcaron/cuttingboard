@@ -269,6 +269,11 @@ _ONE_METRIC = {"metrics": "orders", "drivers": None, "metric": None}
             "'product' cannot be split",
         ),
         (_ONE_METRIC | {"compare": "month"}, "compare must be"),
+        (_ONE_METRIC | {"date_range": ("2026-09", "2026-09")}, "written YYYY-MM-DD"),
+        (
+            _ONE_METRIC | {"data": TABLE.with_columns(orders=pl.col("orders") / 0)},
+            "columns 'orders' hold infinite values; replace them with empty values",
+        ),
         (_ONE_METRIC | {"data": TABLE.with_columns(drivers="platform")}, "named 'drivers'"),
         (_ONE_METRIC | {"data": TABLE.filter(pl.col("date") == START)}, "two periods"),
     ],
@@ -313,6 +318,31 @@ def test_a_range_between_a_weekly_tables_dates_holds_none_of_them():
         tree = MetricTree(table, metrics="orders", date_range=between)
     with pytest.raises(traitlets.TraitError, match="holds none of the table's dates"):
         tree.date_range = between
+
+
+def test_a_quarterly_tables_periods_run_to_the_next_one():
+    quarters = [date(2024 + i // 4, i % 4 * 3 + 1, 1) for i in range(8)]
+    table = pl.DataFrame({"date": quarters, "orders": [1] * 8})
+    tree = MetricTree(table, metrics="orders", date_range=["2025-05-01", "2025-06-30"])
+    assert tree.windows == {
+        "before": ["2025-01-01", "2025-03-31"],
+        "after": ["2025-04-01", "2025-06-30"],
+    }
+    assert tree._view["dates"] == ["2024-01-01", "2025-12-31"]
+
+
+def test_rows_say_how_their_numbers_are_written():
+    rows = _main(path=PATH_IOS).contributions
+    assert [(row["format"], row["unit"]) for row in (rows[0], rows[2], rows[4])] == [
+        ("currency", None),
+        ("percent", "currency"),
+        ("percent", "percent"),
+    ]
+
+
+def test_an_empty_label_leaves_the_default_name():
+    tree = MetricTree(TABLE, metrics="orders", labels={"orders": ""})
+    assert tree.contributions[0]["label"] == "Orders"
 
 
 def test_assigning_a_metric_resets_the_path():

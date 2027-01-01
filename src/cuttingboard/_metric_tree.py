@@ -12,9 +12,10 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import partial
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, cast
 
 import anywidget
+import narwhals as nw
 import traitlets
 from coeftable.cards import Card, CardAppearance, SelectControl, TextBlock, Trend
 from coeftable.cards import Metric as Headline
@@ -80,7 +81,8 @@ class _Node:
     """The numbers of one card."""
 
     label: str
-    metric: str  # whose formula and format the card has
+    metric: str  # whose formula the card has
+    format: str
     path: list[str] | None  # None for "Other" and "Unattributed", which cannot be followed
     figure: Callable[[Values], float | None]
     pile: Pile
@@ -90,6 +92,7 @@ class _Node:
     series: list[float | None] = field(default_factory=list)
     parent: int | None = None
     contribution: float | None = None
+    unit: str | None = None  # the format of the contribution, which is the parent's
     split: str | None = None  # how the card is split, if the path splits it
     dimmed: bool = False
 
@@ -116,12 +119,19 @@ class _Node:
             "after": self.after,
             "change": self.change,
             "contribution": self.contribution,
+            "format": self.format,
+            "unit": self.unit,
         }
 
 
 def _read(data: Any, arguments: Mapping[str, Any]) -> _Table:
     """Sum the table and check that its drivers combine to their metrics."""
     metrics, cube, columns = _summed(data, arguments)
+    table = nw.from_native(data, eager_only=True)
+    if endless := [name for name in columns if (table[name].abs() == math.inf).any()]:
+        raise ValueError(
+            f"columns {_options(endless)} hold infinite values; replace them with empty values"
+        )
     if len(cube.periods) < 2:
         raise ValueError("the table needs at least two periods to compare")
     if "drivers" in cube.breakouts:
@@ -159,7 +169,8 @@ def _read(data: Any, arguments: Mapping[str, Any]) -> _Table:
             )
         combined[name] = (names, *found)
     declared = [metric.name for metric in metrics]
-    return _Table(cube, measures, combined, arguments["labels"], declared)
+    labels = {name: label for name, label in arguments["labels"].items() if label}
+    return _Table(cube, measures, combined, labels, declared)
 
 
 def _default_path(table: _Table, metric: str) -> list[str]:
@@ -217,7 +228,10 @@ def check_tree_settings(settings: Mapping[str, Any], table: _Table) -> tuple[Spa
     if compare not in ("previous", "year"):
         raise ValueError(f"compare must be 'previous' or 'year'; got {compare!r}")
     if span and not _is_range(span):
-        raise ValueError(f"date_range must be [] or a start and end date, in order; got {span!r}")
+        raise ValueError(
+            "date_range must be [] or a start and end date written YYYY-MM-DD, in order; "
+            f"got {span!r}"
+        )
     found = _windows(table, span, compare)
     if found is None:
         first, last = table.cube.dates
@@ -304,8 +318,9 @@ def _build(
     ) -> _Node:
         figure = figure or partial(work_out, table.measures[metric].tree)
         before, after = (_sums(pile, indices) for indices in windowed)
+        form = table.measures[metric].format
         return _Node(
-            label, metric, path, figure, pile, (before, after), figure(before), figure(after)
+            label, metric, form, path, figure, pile, (before, after), figure(before), figure(after)
         )
 
     def drivers(parent: _Node, path: list[str]) -> list[_Node]:
@@ -375,7 +390,7 @@ def _build(
         else:
             cards = groups(parent, here, where, child)
         for card in cards:
-            card.parent = at
+            card.parent, card.unit = at, parent.format
             card.dimmed = child is not None and card.path != [*here, child]
         nodes += cards
         if child is not None:
@@ -407,7 +422,7 @@ def _menu(table: _Table, node: _Node, path: list[str]) -> SelectControl | None:
 
 
 def _card(table: _Table, node: _Node, menus: bool) -> Card:
-    form = table.measures[node.metric].format
+    form = node.format
     content: list[Any] = [
         TextBlock("–")
         if node.after is None
@@ -633,7 +648,7 @@ class MetricTree(anywidget.AnyWidget):
         self._view = {
             "html": self._draw(menus=True),
             "metrics": [{"name": name, "label": _label(name, table.labels)} for name in names],
-            "dates": table.cube.dates,
+            "dates": [str(table.cube.periods[0][0]), str(table.cube.periods[-1][1])],
         }
 
     def _answer(self, change: Any) -> None:
@@ -670,14 +685,24 @@ class MetricTree(anywidget.AnyWidget):
         return spans, _build(self._table, self.metric, self.path, *spans)
 
     @property
+    def windows(self) -> dict[str, list[str]]:
+        """The dates compared: ``{"before": [first, last], "after": [first, last]}``."""
+        spans = check_tree_settings(self._settings(), self._table)
+        return {
+            name: [day.isoformat() for day in span]
+            for name, span in zip(("before", "after"), spans, strict=True)
+        }
+
+    @property
     def contributions(self) -> list[dict[str, Any]]:
         """One row for each card drawn, top first.
 
         Each has the ``path`` that leads to the card (None for "Other" and
         "Unattributed"), its ``label``, its value ``before`` and ``after``, their
-        ``change`` and its ``contribution`` to the change of its parent, in the
-        parent's units. A value that is a gap, or a contribution that cannot be worked
-        out, is None.
+        ``change``, its ``contribution`` to the change of its parent, the ``format`` of
+        its values and the ``unit`` of its contribution, which is its parent's format
+        (None for the top card). A value that is a gap, or a contribution that cannot be
+        worked out, is None.
         """
         return [node.row() for node in self._nodes()[1]]
 
@@ -702,15 +727,12 @@ class MetricTree(anywidget.AnyWidget):
                 continue
             label = colour = None
             if node.contribution is not None:
-                form = self._table.measures[nodes[node.parent].metric].format
-                label = format_contribution(node.contribution, form)
+                label = format_contribution(node.contribution, cast(str, node.unit))
                 colour = _THEME.muted if node.dimmed else _THEME.text
             wire = Wire(f"w{i}", f"n{node.parent}", f"n{i}", label=label, label_color=colour)
             wires.append(wire)
         # Ids that differ between trees, so that two on one page do not share any.
-        cards = [
-            (node.row(), self._table.measures[node.metric].format, node.series) for node in nodes
-        ]
+        cards = [(node.row(), node.series) for node in nodes]
         content = [cards, self._settings(), title, subtitle, menus]
         digest = hashlib.sha256(json.dumps(content).encode()).hexdigest()
         graph = Graph(

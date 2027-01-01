@@ -94,6 +94,8 @@ the table's own grain, once for the rows under each split of its path.
   month, and each month is labelled by its first day. Otherwise, if all gaps are multiples of seven
   days it is weekly and keeps its own dates. Such a table offers only its own grain, because weeks do
   not add up to months.
+- **A monthly table's periods** run to the next one, so that the quarters of a quarterly table cover
+  every day between them. The dashboard's views still end each at its month.
 - **Grains on offer** for a daily table are day, plus week and month where the table has two or more
   whole ones.
 - **Order of values** (and so their colours) is by the first metric's first column, largest first,
@@ -126,7 +128,8 @@ The README lists [the two windows](../../README.md#tree-settings). Only the tabl
 decide them, never how the range was chosen, so a default range read back and assigned again means the
 same. A daily range that runs past the last day ends there: half of June against all of May would read
 as a fall. Days missing at either end do not count if they fall on weekdays the table does not usually
-have rows on.
+have rows on. A weekly table has no window a year earlier if 364 days back holds another number of
+its dates, as with a step of three weeks.
 
 ### Contributions
 
@@ -239,7 +242,9 @@ building took 0.06–0.10 s and eight views 0.16–0.53 s; on 1.1 million rows b
 ## Checks on settings
 
 `MetricTree` has `check_tree_settings(settings, table)`, used in the same way by the call, by an
-assignment and by a pick. The rest of this section is about `CuttingBoard`.
+assignment and by a pick. The tree also refuses infinite values in the columns its metrics read:
+they would drop a day from the sums, and read as a fall that no card explains. The rest of this
+section is about `CuttingBoard`.
 
 One function, `check_settings(settings, spec)`, holds every rule and names the allowed values in its
 message. The constructor calls it and raises `ValueError`. Assigning a trait later goes through the

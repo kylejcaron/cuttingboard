@@ -39,6 +39,7 @@ def _span(text):
 STARTS = [date(2025 + i // 12, i % 12 + 1, 1) for i in range(19)]
 MONTHS = [(a, b - timedelta(1)) for a, b in itertools.pairwise(STARTS)], "month"
 WEEKS = [(date(2026, 1, 5) + timedelta(weeks=i),) * 2 for i in range(10)], "week"
+THREE_WEEKS = [(date(2025, 1, 6) + timedelta(weeks=3 * i),) * 2 for i in range(40)], "week"
 TEN_DAYS = _daily(date(2026, 6, 1), date(2026, 6, 10))
 HALF_YEAR = _daily(date(2026, 1, 1), date(2026, 7, 5))
 TWO_YEARS = _daily(date(2025, 1, 1), date(2026, 7, 5))
@@ -63,6 +64,8 @@ STRAY_SATURDAY = sorted([*WEEKDAYS[0], (date(2026, 9, 12), date(2026, 9, 12))]),
         (ENDS_FRIDAY, "2026-05-01 2026-05-31", "previous", "2026-04-01 2026-04-30"),
         # The weekend before a Monday start holds none of the table.
         (WEEKDAYS, "2026-08-03 2026-08-04", "previous", None),
+        # 364 days is no whole number of three-week steps: four dates against three.
+        (THREE_WEEKS, "2027-02-01 2027-04-05", "year", None),
     ],
 )
 def test_the_window_before_a_given_one(table, span, compare, before):
