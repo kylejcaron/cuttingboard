@@ -11,7 +11,8 @@ decides what the reader sees first.
 It succeeds when:
 
 1. The shortest call works on an ordinary table, with nothing entered twice.
-2. Every number drawn equals a `GROUP BY` sum of the table, whichever cut is picked.
+2. Every number drawn equals a `GROUP BY` sum of the table with the matching `WHERE`, whichever cut
+   is picked.
 3. Every setting is an argument and reads back under the same name.
 4. No text from the caller is ever run as code.
 
@@ -51,6 +52,7 @@ Settings, each a constructor argument and a synced trait of the same name:
 | `measures` | first metric | one name or a list: metrics and the columns their formulas use |
 | `lines` | `""` | a breakout |
 | `rows`, `columns` | `""` | a breakout or `"measures"` |
+| `filters` | `{}` (none) | `{breakout: values}`; see [Filters](#filters) |
 | `grain` | the table's own | `day`, `week`, `month` |
 | `smooth`, `smooth_method`, `smooth_window` | `False`, `rolling`, 7 / 4 / 3 periods for day / week / month | `rolling` or `ewm`; 2 or more periods |
 | `share`, `shared_y`, `log_scale`, `include_zero` | `False`, `True`, `False`, `False` | log and zero not together |
@@ -69,7 +71,13 @@ default, so the window read back is always the one drawn. Python holds the windo
 ## Sums
 
 The Python side reduces the table once, at construction, to one row per date and combination of
-breakouts. For each view it sums that to the breakouts placed in the slots.
+breakouts. For each view it keeps the rows that match the filters and sums them to the breakouts
+placed in the slots. So a total, the denominator of a share and a ratio are all over the filtered
+rows.
+
+These stay as they are for the whole table, so that charts can be compared before and after a
+filter: the dates, which periods are incomplete, the grains on offer, and the order of values. If no
+row matches, every grain in `_data` has an empty `series`.
 
 - **Null measures** are skipped. If every value behind a point is null, or there are no rows, the
   point is a gap and not a zero. This is what SQL `SUM` with `GROUP BY` returns.
@@ -94,12 +102,34 @@ breakouts. For each view it sums that to the breakouts placed in the slots.
   not add up to months.
 - **Grains on offer** for a daily table are day, plus week and month where the table has two or more
   whole ones.
-- **Order of values** (and so their colours) is by the first metric's first column, largest first,
-  fixed for the life of the widget.
+- **Order of values** is by the first metric's first column over the whole table, largest first,
+  fixed for the life of the widget. So are the colours of the six largest. Other values take the
+  colours left free, in order.
 
 Two limits are stated in the README because no cube can avoid them: unique counts cannot be summed
 across rows, and a table must not contain subtotal rows. Summing over time is also wrong for levels
 such as "active subscribers at the end of the day"; such a table should be used at its own grain.
+
+## Filters
+
+`filters` is `{breakout: values}`. A list of values keeps the rows where the breakout is any of
+them; `{"exclude": values}` keeps the rows where it is none of them. Several breakouts are combined
+with "and".
+
+- Values are compared as the text the charts show, so `False` is `"False"` and a store ID `12` is
+  `"12"`.
+- A missing value is the value `(missing)`, which the call also takes as `None` or NaN inside a
+  list. So excluding `US` keeps the rows with no market.
+- The call also takes one value for a list of one. An empty list or a bare `None`, as from a
+  multiselect or dropdown with nothing picked, is no filter, and is dropped from what reads back.
+- Assigned later, it takes the form that reads back: lists of text. Empty lists are dropped there
+  too.
+
+**A value that is not in the table** stays in the setting and matches no rows. Raising would stop a
+daily notebook on the day an excluded test campaign has no rows. Dropping it would show every market
+under a filter for one. The call warns only when the filter on a breakout keeps none of its values,
+and names the values there are. So `["FR"]` warns in a table of US and UK, while `["US", "FR"]` and
+`{"exclude": "FR"}` do not. Assigning later gives no warning.
 
 ## Formulas
 
@@ -128,6 +158,7 @@ _spec  {measures: [{name, label, formula, tree, components, format, is_metric}],
 
 _data  {by: ["platform", "market"],            # placed breakouts, in _spec order
         columns: ["orders", "sessions"],       # columns the ticked measures use
+        filters: {market: ["US"]},             # the filters the sums were made with
         grains: {day: {dates: ["2026-06-01", …],   # first day of each period, or a weekly table's own date
                        ends: ["2026-06-01", …],    # last day of each period
                        whole: [true, …],           # false for a period the table stops short of
@@ -178,9 +209,10 @@ results for pandas (dates, date objects, text dates, categories), polars and pya
 building took 0.06–0.10 s and eight views 0.16–0.53 s; on 1.1 million rows building took 3–7 s.
 
 - The browser sends each action as one message, so Python only ever sees valid combinations.
-- The browser draws only when `_data.by` equals the placed breakouts and `_data.columns` holds every
-  ticked measure's columns. Until then the charts stay as they were, dimmed. In a static HTML export there is no Python: smoothing, focus, grain, scale and range
-  still work; a new cut or measure does not, and the charts stay dimmed until it is undone.
+- The browser draws only when `_data.by` equals the placed breakouts, `_data.columns` holds every
+  ticked measure's columns and `_data.filters` equals `filters`. Until then the charts stay as they
+  were, dimmed. In a static HTML export there is no Python: smoothing, focus, grain, scale and range
+  still work; a new cut, measure or filter does not, and the charts stay dimmed until it is undone.
 - `widget.value` in marimo lists every synced trait, `_spec` and `_data` included. marimo offers no
   way to leave them out, so the README shows reading settings as attributes (`board.lines`).
 
@@ -191,12 +223,16 @@ message. The constructor calls it and raises `ValueError`. Assigning a trait lat
 same function and raises `traitlets.TraitError`, leaving the old value. Rules: known names; at most
 two breakouts, each in one slot; several measures need `"measures"` on rows or columns; focus values
 belong to the colouring breakout; log scale and include zero exclude each other; the date range
-overlaps the periods drawn at the table's own grain.
+overlaps the periods drawn at the table's own grain; `filters` names breakouts, and a dict under a
+name has the one key `exclude`.
 
 Two settings can stop fitting when the table is filtered or refreshed above the widget, which is
 ordinary in marimo. For these the constructor warns and falls back instead of raising: a grain the
 table is too short for becomes the table's own grain, and a date range that overlaps none of its periods
 becomes all dates. What reads back is what is drawn. `focus` raises.
+
+A third warning keeps the value: a filter that keeps none of its breakout's values (see
+[Filters](#filters)).
 
 The browser needs the slot rules too, to turn a click into a valid layout before it sends anything.
 One file of slot cases, each with the layout the browser repairs it to, is read by both test suites:

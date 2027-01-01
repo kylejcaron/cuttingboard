@@ -106,6 +106,35 @@ def test_every_cut_is_a_group_by_sum(make):
     assert sessions == {(): {"sessions": [1050, 1050]}}
 
 
+def test_filtered_sums_match_a_where_clause(make):
+    combos = [
+        ("ios", "US", 1),
+        ("ios", "UK", 2),
+        ("ios", None, 4),
+        ("web", "US", 8),
+        ("web", "UK", 16),
+        ("web", None, 32),
+    ]
+    rows = [(day, *combo) for day in _days(date(2026, 6, 1), date(2026, 6, 3)) for combo in combos]
+    days, platforms, markets, orders = (list(column) for column in zip(*rows, strict=True))
+    cube = _cube(make({"date": days, "platform": platforms, "market": markets, "orders": orders}))
+    whole_table = cube.view(["platform"], ["orders"])["grains"]["day"]
+
+    expected = [
+        ({"market": ["US"]}, {(None,): 9, ("ios",): 1, ("web",): 8}),
+        ({"market": ["US", "(missing)"]}, {(None,): 45, ("ios",): 5, ("web",): 40}),
+        ({"market": {"exclude": ["US"]}}, {(None,): 54, ("ios",): 6, ("web",): 48}),
+        ({"market": ["US"], "platform": ["ios"]}, {(None,): 1, ("ios",): 1}),
+        ({"market": ["FR"]}, {}),
+    ]
+    for filters, sums in expected:
+        data = cube.view(["platform"], ["orders"], filters)
+        assert data["filters"] == filters
+        assert _series(data, "day") == {key: {"orders": [n] * 3} for key, n in sums.items()}
+        day = data["grains"]["day"]
+        assert (day["dates"], day["whole"]) == (whole_table["dates"], whole_table["whole"])
+
+
 def test_missing_values_are_skipped_and_never_zero(make):
     rows: list[tuple[date, str | None, float | None]] = []
     for day in _days(date(2026, 6, 1), date(2026, 6, 14)):

@@ -15,7 +15,7 @@ import anywidget
 import narwhals as nw
 import traitlets
 
-from cuttingboard._cube import Cube
+from cuttingboard._cube import MISSING, Cube, Filters
 from cuttingboard._metric import Metric
 
 _STATIC: Final = Path(__file__).parent / "static"
@@ -37,6 +37,7 @@ _CHECKED: Final = (
     "date_range",
     "vlines",
     "hlines",
+    "filters",
 )
 
 
@@ -55,6 +56,7 @@ _WORDS: Final = {
     "date_range": "[] or a start and end date",
     "vlines": "a date, a list of dates, or a dict of dates to labels",
     "hlines": "a dict of measures to a value, a list of values, or a dict of values to labels",
+    "filters": "a dict of breakouts to a value, a list of values, or {'exclude': values}",
 }
 # the arguments that are no setting, with the trait each must pass
 _ARGUMENTS: Final[dict[str, Any]] = {
@@ -114,6 +116,39 @@ def _labelled(value: Any, key: Callable[[Any], Any]) -> dict[Any, str]:
     return lines
 
 
+def _texts(value: Any) -> list[str]:
+    """One filter value or several as the text the charts show, and None as none."""
+    listed = _listed(value)
+    return [
+        # NaN is the one number that does not equal itself.
+        MISSING if item is None or (isinstance(item, Real) and item != item) else str(item)
+        for item in (listed if isinstance(listed, list) else [listed])
+    ]
+
+
+def _without_empty(filters: Mapping[str, Any]) -> dict[str, Any]:
+    """Drop the filters with no values, which are no filter."""
+    return {
+        name: picked for name, picked in filters.items() if picked not in ([], {"exclude": []})
+    }
+
+
+def _filtered(value: Any) -> Any:
+    """Turn the values of ``filters`` into lists of text; a non-dict is left for the type check."""
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        return value
+    return _without_empty(
+        {
+            name: {key: _texts(values) for key, values in picked.items()}
+            if isinstance(picked, Mapping)
+            else _texts(picked)
+            for name, picked in value.items()
+        }
+    )
+
+
 def _number(value: Any) -> float:
     if isinstance(value, Real) and not isinstance(value, bool):
         # An integer too large for a float is refused below, as it could not be drawn.
@@ -158,6 +193,17 @@ def _check_slots(settings: dict, breakouts: list[str]) -> list[str]:
     return placed
 
 
+def _check_filters(filters: Filters, breakouts: list[str]) -> None:
+    for name, picked in filters.items():
+        if name not in breakouts:
+            raise ValueError(f"filters must name breakouts in {_options(breakouts)}; got {name!r}")
+        if isinstance(picked, dict) and list(picked) != ["exclude"]:
+            raise ValueError(
+                f"filters[{name!r}] must be a list of values or {{'exclude': values}}; "
+                f"got {picked!r}"
+            )
+
+
 def check_settings(settings: dict, spec: dict) -> None:
     """Check that a complete set of settings can be drawn together.
 
@@ -177,6 +223,7 @@ def check_settings(settings: dict, spec: dict) -> None:
     _check_measures(settings["measures"], names)
     values = {breakout["name"]: breakout["values"] for breakout in spec["breakouts"]}
     placed = _check_slots(settings, list(values))
+    _check_filters(settings["filters"], list(values))
 
     # Lines colour the charts; without them, the only placed breakout does.
     coloured = settings["lines"] or (placed[0] if len(placed) == 1 else "")
@@ -273,6 +320,22 @@ def _build_spec(
     }
 
 
+def _keeping_nothing(filters: Filters, breakouts: Mapping[str, list[str]]) -> list[str]:
+    """Describe each filter that keeps none of its breakout's values."""
+    found = []
+    for name, picked in filters.items():
+        excluded = isinstance(picked, dict)
+        listed = set(picked["exclude"] if isinstance(picked, dict) else picked)
+        values = breakouts[name]
+        if all((value in listed) == excluded for value in values):
+            more = f" and {len(values) - 10} more" if len(values) > 10 else ""
+            found.append(
+                f"filters on {name!r} keep none of its values, "
+                f"which are {_options(values[:10])}{more}"
+            )
+    return found
+
+
 def _needed(spec: dict, settings: Mapping[str, Any]) -> tuple[list[str], list[str]]:
     """List the breakouts and columns the charts need."""
     held = {settings[slot] for slot in _SLOTS}
@@ -344,6 +407,11 @@ class CuttingBoard(anywidget.AnyWidget):
     focus
         Values of the breakout that colours the lines; the others are grayed.
         Default ``()``: all in colour, as with None.
+    filters
+        The rows to draw, ``{breakout: values}``: one value or a list keeps the rows
+        with any of them, ``{"exclude": values}`` the rows with none of them. Values
+        are compared as the text the charts show; None or NaN in a list is
+        ``"(missing)"``. An empty list or None is no filter. Default None: all rows.
     date_range
         Start and end date, both included. Default None: all dates.
     vlines
@@ -369,6 +437,7 @@ class CuttingBoard(anywidget.AnyWidget):
     UserWarning
         If the table is too short for `grain`, which becomes the table's own, or
         `date_range` lies wholly outside the periods drawn, which becomes all dates.
+        Also if a breakout's filter keeps none of its values; that filter is kept.
     """
 
     _esm = _STATIC / "widget.js"
@@ -392,6 +461,18 @@ class CuttingBoard(anywidget.AnyWidget):
     # The setting replaces the unused `DOMWidget.focus()` method.
     focus = traitlets.List(traitlets.Unicode()).tag(sync=True)  # ty: ignore[incompatible-attribute-override]
     date_range = traitlets.List(traitlets.Unicode()).tag(sync=True)
+    filters = traitlets.Dict(
+        key_trait=traitlets.Unicode(),
+        value_trait=traitlets.Union(
+            [
+                traitlets.List(traitlets.Unicode()),
+                traitlets.Dict(
+                    key_trait=traitlets.Unicode(),
+                    value_trait=traitlets.List(traitlets.Unicode()),
+                ),
+            ]
+        ),
+    ).tag(sync=True)
     vlines = traitlets.Dict(key_trait=traitlets.Unicode(), value_trait=traitlets.Unicode()).tag(
         sync=True
     )
@@ -426,6 +507,7 @@ class CuttingBoard(anywidget.AnyWidget):
         include_incomplete: bool = False,
         focus: str | Sequence[str] | None = (),
         date_range: Sequence[str | date] | None = None,
+        filters: Mapping[str, object] | None = None,
         vlines: str | date | Sequence[str | date] | Mapping[str | date, str] | None = None,
         hlines: Mapping[str, float | Sequence[float] | Mapping[float, str]] | None = None,
         title: str = "",
@@ -456,6 +538,7 @@ class CuttingBoard(anywidget.AnyWidget):
                 "include_incomplete": include_incomplete,
                 "focus": _listed(focus),
                 "date_range": dates,
+                "filters": _filtered(filters),
                 "vlines": _labelled(vlines, _day),
                 "hlines": _measured_lines(hlines),
                 "title": title,
@@ -508,9 +591,12 @@ class CuttingBoard(anywidget.AnyWidget):
             # An unknown grain has no window; check_settings refuses the grain.
             settings["smooth_window"] = _WINDOWS.get(settings["grain"], (2,))[0]
         check_settings(settings, spec)
+        for message in _keeping_nothing(settings["filters"], cube.breakouts):
+            warnings.warn(message, stacklevel=2)
 
         self._cube = cube
-        super().__init__(_spec=spec, _data=cube.view(*_needed(spec, settings)), **settings)
+        data = cube.view(*_needed(spec, settings), settings["filters"])
+        super().__init__(_spec=spec, _data=data, **settings)
 
     def _typed(self, arguments: dict[str, Any]) -> dict[str, Any]:
         """Check the type of each argument, and turn NumPy scalars into Python ones."""
@@ -530,18 +616,22 @@ class CuttingBoard(anywidget.AnyWidget):
 
     @traitlets.validate(*_CHECKED)
     def _validate_setting(self, proposal: Any) -> Any:
-        settings = {name: getattr(self, name) for name in _CHECKED}
-        settings[proposal["trait"].name] = proposal["value"]
+        name, value = proposal["trait"].name, proposal["value"]
+        if name == "filters":
+            value = _without_empty(value)
+        settings = {other: getattr(self, other) for other in _CHECKED}
+        settings[name] = value
         try:
             check_settings(settings, self._spec)
         except ValueError as error:
             # Only TraitError makes traitlets roll back a batch of changes.
             raise traitlets.TraitError(str(error)) from None
-        return proposal["value"]
+        return value
 
-    @traitlets.observe("measures", *_SLOTS)
+    @traitlets.observe("measures", *_SLOTS, "filters")
     def _sum_again(self, _change: Any) -> None:
         settings = {name: getattr(self, name) for name in ("measures", *_SLOTS)}
         by, columns = _needed(self._spec, settings)
-        if (by, set(columns)) != (self._data["by"], set(self._data["columns"])):
-            self._data = self._cube.view(by, columns)
+        drawn = (self._data["by"], set(self._data["columns"]), self._data["filters"])
+        if (by, set(columns), self.filters) != drawn:
+            self._data = self._cube.view(by, columns, self.filters)

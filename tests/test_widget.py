@@ -29,7 +29,7 @@ TABLE = pl.DataFrame(
 SETTINGS = (
     "measures lines rows columns grain smooth smooth_method smooth_window share shared_y "
     "log_scale include_zero include_incomplete focus date_range vlines hlines title subtitle "
-    "show_settings"
+    "show_settings filters"
 ).split()
 
 
@@ -126,6 +126,7 @@ def test_every_setting_reads_back_as_passed(scale):
         "subtitle": "Subtitle",
         "include_incomplete": True,
         "show_settings": False,
+        "filters": {"market": ["US"], "channel": {"exclude": ["ad"]}},
     } | scale
     read = _read(_board(**passed))
     assert read == {"log_scale": False, "include_zero": False} | passed
@@ -143,10 +144,46 @@ def test_every_setting_reads_back_as_passed(scale):
         ("hlines", {"orders": 2}, {"orders": {2.0: ""}}),
         ("hlines", {"orders": [2, 3.5]}, {"orders": {2.0: "", 3.5: ""}}),
         ("hlines", {"orders": np.int64(2)}, {"orders": {2.0: ""}}),
+        ("filters", {"market": "US"}, {"market": ["US"]}),
+        ("filters", {"market": {"exclude": "US"}}, {"market": {"exclude": ["US"]}}),
+        # The table has no missing values, so these filters keep nothing and warn.
+        pytest.param(
+            "filters",
+            {"market": [None]},
+            {"market": ["(missing)"]},
+            marks=pytest.mark.filterwarnings("ignore:filters:UserWarning"),
+        ),
+        pytest.param(
+            "filters",
+            {"market": [float("nan")]},
+            {"market": ["(missing)"]},
+            marks=pytest.mark.filterwarnings("ignore:filters:UserWarning"),
+        ),
+        ("filters", {"market": [], "channel": {"exclude": []}}, {}),
+        ("filters", {"market": None}, {}),
     ],
 )
-def test_reference_lines_are_read_back_in_dict_form(setting, passed, read):
+def test_short_forms_are_read_back_in_full(setting, passed, read):
     assert getattr(_board(**{setting: passed}), setting) == read
+
+
+def test_filter_values_are_the_text_the_charts_show():
+    table = pl.DataFrame(
+        {
+            "date": [date(2026, 6, 1)] * 4,
+            "is_new": [True, False, False, True],
+            "store": [12, 12, 7, 7],
+            "orders": [1, 2, 4, 8],
+        }
+    )
+    board = CuttingBoard(
+        table,
+        metrics="orders",
+        breakouts=["is_new", "store"],
+        filters={"is_new": False, "store": 12},
+    )
+    assert board.filters == {"is_new": ["False"], "store": ["12"]}
+    assert board._data["grains"]["day"]["series"] == [{"key": [], "values": {"orders": [2]}}]
 
 
 def test_a_bad_reference_line_assignment_keeps_the_old_one():
@@ -209,6 +246,9 @@ def test_several_measures_are_given_a_free_slot(slots, placed):
         ({"hlines": {"orders": [[2]]}}, "hlines must be numbers"),
         ({"hlines": {"orders": 10**400}}, "hlines must be numbers"),
         ({"hlines": 2}, "hlines must be"),
+        ({"filters": {"nope": "US"}}, "'platform'"),
+        ({"filters": {"market": {"only": ["US"]}}}, "exclude"),
+        ({"filters": "US"}, "filters must be"),
     ],
 )
 def test_bad_arguments_are_refused_saying_what_is_allowed(settings, allowed):
@@ -221,9 +261,11 @@ def test_bad_arguments_are_refused_saying_what_is_allowed(settings, allowed):
     [
         ("grain", "month", "day"),
         ("date_range", ["2026-01-01", "2026-01-31"], []),
+        ("filters", {"market": ["FR"]}, {"market": ["FR"]}),
+        ("filters", {"market": {"exclude": ["US", "UK"]}}, {"market": {"exclude": ["US", "UK"]}}),
     ],
 )
-def test_settings_the_table_no_longer_fits_fall_back(setting, value, drawn):
+def test_settings_the_table_no_longer_fits_warn(setting, value, drawn):
     with pytest.warns(UserWarning, match=setting):
         board = _board(**{setting: value})
     assert getattr(board, setting) == drawn
@@ -253,11 +295,19 @@ def test_a_date_range_can_be_an_index_or_array(days):
     assert _board(date_range=days).date_range == ["2026-06-02", "2026-06-09"]
 
 
-def test_a_date_range_that_overlaps_in_part_is_kept():
+@pytest.mark.parametrize(
+    ("setting", "passed", "read"),
+    [
+        ("date_range", [date(2026, 5, 1), "2026-06-03"], ["2026-05-01", "2026-06-03"]),
+        ("filters", {"market": ["US", "FR"]}, {"market": ["US", "FR"]}),
+        ("filters", {"market": {"exclude": ["FR"]}}, {"market": {"exclude": ["FR"]}}),
+    ],
+)
+def test_settings_that_fit_in_part_are_kept_without_a_warning(setting, passed, read):
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
-        board = _board(date_range=[date(2026, 5, 1), "2026-06-03"])
-    assert board.date_range == ["2026-05-01", "2026-06-03"]
+        board = _board(**{setting: passed})
+    assert getattr(board, setting) == read
 
 
 def test_a_date_range_inside_the_last_month_of_a_monthly_table_is_kept():
@@ -280,6 +330,16 @@ def test_new_slots_and_measures_bring_new_sums():
     with pytest.raises(traitlets.TraitError):
         board.rows = "nope"
     assert (board.rows, board._data) == ("market", before)
+
+    def total():
+        series = board._data["grains"]["day"]["series"]
+        return next(line["values"]["orders"][0] for line in series if line["key"] == [None])
+
+    assert total() == 8
+    board.filters = {"market": ["US"]}
+    assert total() == 4
+    board.filters = {"market": []}
+    assert (board.filters, total()) == ({}, 8)
 
 
 def test_slots_swapped_in_one_message_are_accepted():
