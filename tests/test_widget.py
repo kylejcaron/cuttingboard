@@ -203,6 +203,8 @@ def test_several_measures_are_given_a_free_slot(slots, placed):
         ({"breakouts": 3}, "breakouts must be"),
         ({"time": 3}, "time must be text"),
         ({"vlines": "June 5"}, "vlines must be dates"),
+        ({"vlines": "2026-06-155"}, "vlines must be dates"),
+        ({"date_range": ["2026-06-02", "2026-06-155"]}, "date_range must be"),
         ({"vlines": 5}, "vlines must be"),
         ({"hlines": {"refunds": 2}}, "hlines must name measures"),
         ({"hlines": {"orders": float("nan")}}, "finite"),

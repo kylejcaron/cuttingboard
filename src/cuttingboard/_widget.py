@@ -87,6 +87,12 @@ def _listed(value: Any) -> Any:
     return list(value) if isinstance(value, Iterable) else value
 
 
+def _day(value: Any) -> str:
+    """Cut a date or time to its day, as text; leave other text whole, to be refused."""
+    text = str(value)
+    return text[:10] if text[10:11] in ("", " ", "T") else text
+
+
 def _options(values: Sequence[str]) -> str:
     return ", ".join(repr(value) for value in values) or "none"
 
@@ -443,7 +449,7 @@ class CuttingBoard(anywidget.AnyWidget):
     ) -> None:
         dates = _listed(date_range)
         if isinstance(dates, list):
-            dates = [str(day)[:10] for day in dates]
+            dates = [_day(day) for day in dates]
         given = self._typed(
             {
                 "metrics": _listed(metrics),
@@ -465,7 +471,7 @@ class CuttingBoard(anywidget.AnyWidget):
                 "include_incomplete": include_incomplete,
                 "focus": _listed(focus),
                 "date_range": dates,
-                "vlines": _labelled(vlines, lambda day: str(day)[:10]),
+                "vlines": _labelled(vlines, _day),
                 "hlines": _measured_lines(hlines),
                 "title": title,
                 "subtitle": subtitle,
