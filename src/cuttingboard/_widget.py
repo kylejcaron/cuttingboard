@@ -40,39 +40,28 @@ _CHECKED: Final = (
 )
 
 
-# what a message says a setting takes, by the kind of its trait
+# what a message says an argument takes, by the kind of its trait
 _KINDS: Final[dict[type, str]] = {
     traitlets.Bool: "True or False",
     traitlets.Int: "a whole number, 2 or more",
     traitlets.Unicode: "text",
     traitlets.List: "text or a list of text",
 }
-# the arguments that are no setting, or need other words: the trait each must pass, and the words
-_ARGUMENTS: Final[dict[str, tuple[Any, str]]] = {
-    "metrics": (
-        traitlets.List(traitlets.Union([traitlets.Unicode(), traitlets.Instance(Metric)])),
-        "a column name or Metric, or a list of them",
-    ),
-    "time": (traitlets.Unicode(), "text"),
-    "breakouts": (traitlets.List(traitlets.Unicode()), "a column name or a list of them"),
-    "labels": (
-        traitlets.Dict(key_trait=traitlets.Unicode(), value_trait=traitlets.Unicode()),
-        "a dict of names to display names",
-    ),
-    "date_range": (traitlets.List(traitlets.Unicode()), "[] or a start and end date"),
-    "vlines": (
-        traitlets.Dict(key_trait=traitlets.Unicode(), value_trait=traitlets.Unicode()),
-        "a date, a list of dates, or a dict of dates to labels",
-    ),
-    "hlines": (
-        traitlets.Dict(
-            key_trait=traitlets.Unicode(),
-            value_trait=traitlets.Dict(
-                key_trait=traitlets.Float(), value_trait=traitlets.Unicode()
-            ),
-        ),
-        "a dict of measures to a value, a list of values, or a dict of values to labels",
-    ),
+# the arguments that need other words
+_WORDS: Final = {
+    "metrics": "a column name or Metric, or a list of them",
+    "breakouts": "a column name or a list of them",
+    "labels": "a dict of names to display names",
+    "date_range": "[] or a start and end date",
+    "vlines": "a date, a list of dates, or a dict of dates to labels",
+    "hlines": "a dict of measures to a value, a list of values, or a dict of values to labels",
+}
+# the arguments that are no setting, with the trait each must pass
+_ARGUMENTS: Final[dict[str, Any]] = {
+    "metrics": traitlets.List(traitlets.Union([traitlets.Unicode(), traitlets.Instance(Metric)])),
+    "time": traitlets.Unicode(),
+    "breakouts": traitlets.List(traitlets.Unicode()),
+    "labels": traitlets.Dict(key_trait=traitlets.Unicode(), value_trait=traitlets.Unicode()),
 }
 # the arguments for which None asks for the default
 _OPTIONAL: Final = ("breakouts", "measures", "grain", "smooth_window")
@@ -97,21 +86,17 @@ def _options(values: Sequence[str]) -> str:
     return ", ".join(repr(value) for value in values) or "none"
 
 
-def _is_range(span: list[str]) -> bool:
-    """Whether `span` is a start and an end date, in order, as ``YYYY-MM-DD`` text."""
-    try:
-        dates = [date.fromisoformat(day).isoformat() for day in span]
-    except ValueError:
-        return False
-    return len(span) == 2 and span == sorted(dates)
-
-
 def _is_day(text: str) -> bool:
     """Whether `text` is a date written ``YYYY-MM-DD``."""
     try:
         return date.fromisoformat(text).isoformat() == text
     except ValueError:
         return False
+
+
+def _is_range(span: list[str]) -> bool:
+    """Whether `span` is a start and an end date, in order, as ``YYYY-MM-DD`` text."""
+    return len(span) == 2 and all(map(_is_day, span)) and span[0] <= span[1]
 
 
 def _labelled(value: Any, key: Callable[[Any], Any]) -> dict[Any, str]:
@@ -450,7 +435,7 @@ class CuttingBoard(anywidget.AnyWidget):
         dates = _listed(date_range)
         if isinstance(dates, list):
             dates = [_day(day) for day in dates]
-        given = self._typed(
+        settings = self._typed(
             {
                 "metrics": _listed(metrics),
                 "time": time,
@@ -478,8 +463,8 @@ class CuttingBoard(anywidget.AnyWidget):
                 "show_settings": show_settings,
             }
         )
-        metrics = _metric_list(given.pop("metrics"))
-        time, breakouts, labels = (given.pop(name) for name in ("time", "breakouts", "labels"))
+        metrics = _metric_list(settings.pop("metrics"))
+        time, breakouts, labels = (settings.pop(name) for name in ("time", "breakouts", "labels"))
         components = list(dict.fromkeys(c for metric in metrics for c in metric.components))
         cube = Cube(data, time=time, breakouts=breakouts, components=components)
         columns_of_data = nw.from_native(data, eager_only=True).columns
@@ -491,17 +476,17 @@ class CuttingBoard(anywidget.AnyWidget):
             )
         spec = _build_spec(cube, metrics, components, labels)
 
-        grain = given["grain"]
-        if grain is None:
-            grain = cube.grains[0]
-        elif grain in _WINDOWS and grain not in cube.grains:
+        if settings["grain"] is None:
+            settings["grain"] = cube.grains[0]
+        elif settings["grain"] in _WINDOWS and settings["grain"] not in cube.grains:
             warnings.warn(
-                f"grain={grain!r} is not on offer for this table; using {cube.grains[0]!r}",
+                f"grain={settings['grain']!r} is not on offer for this table; "
+                f"using {cube.grains[0]!r}",
                 stacklevel=2,
             )
-            grain = cube.grains[0]
+            settings["grain"] = cube.grains[0]
 
-        span = given["date_range"]
+        span = settings["date_range"]
         first, last = cube.dates
         if _is_range(span) and (span[0] > last or span[1] < first):
             warnings.warn(
@@ -509,30 +494,19 @@ class CuttingBoard(anywidget.AnyWidget):
                 "using all dates",
                 stacklevel=2,
             )
-            span = []
+            settings["date_range"] = []
 
-        measures = given["measures"]
-        if measures is None:
-            measures = [metrics[0].name]
-        rows, columns = given["rows"], given["columns"]
-        if len(measures) > 1 and "measures" not in (rows, columns):
+        if settings["measures"] is None:
+            settings["measures"] = [metrics[0].name]
+        if len(settings["measures"]) > 1 and "measures" not in (rows, columns):
             if not rows:
-                rows = "measures"
+                settings["rows"] = "measures"
             elif not columns:
-                columns = "measures"
+                settings["columns"] = "measures"
 
-        window = given["smooth_window"]
-        if window is None:
+        if settings["smooth_window"] is None:
             # An unknown grain has no window; check_settings refuses the grain.
-            window = _WINDOWS.get(grain, (2,))[0]
-        settings = given | {
-            "measures": measures,
-            "rows": rows,
-            "columns": columns,
-            "grain": grain,
-            "smooth_window": window,
-            "date_range": span,
-        }
+            settings["smooth_window"] = _WINDOWS.get(settings["grain"], (2,))[0]
         check_settings(settings, spec)
 
         self._cube = cube
@@ -540,21 +514,17 @@ class CuttingBoard(anywidget.AnyWidget):
 
     def _typed(self, arguments: dict[str, Any]) -> dict[str, Any]:
         """Check the type of each argument, and turn NumPy scalars into Python ones."""
-        traits: dict[str, Any] = self.class_traits()
+        traits: dict[str, Any] = self.class_traits() | _ARGUMENTS
         typed = {}
         for name, value in arguments.items():
             if value is None and name in _OPTIONAL:
                 typed[name] = None
                 continue
-            if name in _ARGUMENTS:
-                trait, kind = _ARGUMENTS[name]
-            else:
-                trait = traits[name]
-                kind = _KINDS[type(trait)]
             plain = value.item() if getattr(value, "shape", None) == () else value
             try:
-                typed[name] = trait.validate(self, plain)
+                typed[name] = traits[name].validate(self, plain)
             except traitlets.TraitError:
+                kind = _WORDS.get(name) or _KINDS[type(traits[name])]
                 raise ValueError(f"{name} must be {kind}; got {value!r}") from None
         return typed
 

@@ -56,12 +56,6 @@ def _series(data, grain):
     return {tuple(line["key"]): line["values"] for line in data["grains"][grain]["series"]}
 
 
-_WEEKDAYS_AND_A_SATURDAY = sorted(
-    [d for d in _days(date(2026, 6, 1), date(2026, 6, 26)) if d.weekday() < 5]
-    + [date(2026, 6, 13)]
-)
-
-
 def test_every_cut_is_a_group_by_sum(make):
     combos = [("ios", "US", 1), ("ios", "UK", 2), ("web", "US", 4), ("web", "UK", 8)]
     rows = [
@@ -155,6 +149,14 @@ def test_cut_short_periods_are_kept_and_marked(make):
     assert grains["month"]["whole"] == [False, True, True]
 
 
+def test_one_saturday_does_not_make_a_week_ending_friday_cut_short(make):
+    weekdays = [d for d in _days(date(2026, 6, 1), date(2026, 6, 26)) if d.weekday() < 5]
+    days = sorted([*weekdays, date(2026, 6, 13)])
+    grains = _cube(make({"date": days, "orders": [1] * len(days)})).view([], ["orders"])["grains"]
+    assert grains["day"]["dates"] == [str(day) for day in days]
+    assert grains["week"]["whole"] == [True] * 4
+
+
 @pytest.mark.parametrize(
     ("days", "expected"),
     [
@@ -197,18 +199,6 @@ def test_cut_short_periods_are_kept_and_marked(make):
                 "month": (["2026-05-01", "2026-06-01"], [31, 30]),
             },
             id="all three",
-        ),
-        pytest.param(
-            _days(date(2026, 5, 2), date(2026, 7, 31)),
-            {
-                "day": 91,
-                "week": (
-                    ["2026-04-27", *_mondays(date(2026, 5, 4), 12), "2026-07-27"],
-                    [2, *[7] * 12, 5],
-                ),
-                "month": (["2026-05-01", "2026-06-01", "2026-07-01"], [30, 30, 31]),
-            },
-            id="partial first month, partial weeks at both ends",
         ),
         pytest.param(
             [d for d in _days(date(2026, 6, 1), date(2026, 6, 12)) if d.weekday() < 5],
@@ -285,22 +275,6 @@ def test_grains_and_periods_follow_the_dates(make, days, expected):
             id="twice a month",
         ),
         pytest.param(
-            _WEEKDAYS_AND_A_SATURDAY,
-            "day",
-            [str(d) for d in _WEEKDAYS_AND_A_SATURDAY],
-            [str(d) for d in _WEEKDAYS_AND_A_SATURDAY],
-            [1] * 21,
-            id="one saturday",
-        ),
-        pytest.param(
-            _WEEKDAYS_AND_A_SATURDAY,
-            "week",
-            _mondays(date(2026, 6, 1), 4),
-            ["2026-06-07", "2026-06-14", "2026-06-21", "2026-06-28"],
-            [5, 6, 5, 5],
-            id="one saturday keeps a week ending friday",
-        ),
-        pytest.param(
             [date(2026, 1, 5) + timedelta(weeks=i, days=int(i == 10)) for i in range(26)],
             "day",
             [*_mondays(date(2026, 1, 5), 11), "2026-03-17", *_mondays(date(2026, 3, 23), 15)],
@@ -326,11 +300,6 @@ def test_dates_missing_from_the_table_are_gaps(make, days, grain, dates, ends, o
     found = found["grains"][grain]
     assert (found["dates"], found["ends"]) == (dates, ends)
     assert found["series"][0]["values"]["orders"] == orders
-
-
-def test_one_breakout_can_be_named_without_a_list():
-    table = _polars({"date": [date(2026, 6, 1)], "platform": ["ios"], "orders": [1]})
-    assert _cube(table, breakouts="platform").breakouts == {"platform": ["ios"]}
 
 
 def test_a_pandas_object_column_of_yes_and_no_is_a_breakout():

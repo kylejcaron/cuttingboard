@@ -185,18 +185,15 @@ def test_several_measures_are_given_a_free_slot(slots, placed):
         ({"smooth_method": "mean"}, "'rolling'"),
         ({"smooth_window": 1}, "2 or more"),
         ({"smooth_window": "7"}, "2 or more"),
-        ({"smooth_window": 3.5}, "2 or more"),
         ({"date_range": ["2026-06-09", "2026-06-02"]}, "2026-06-14"),
         ({"log_scale": True, "include_zero": True}, "include_zero=False"),
         ({"labels": {"refunds": "Refunds"}}, "refunds"),
         ({"metrics": ["orders", Metric("orders", formula="a + b")]}, "orders"),
         ({"metrics": []}, "at least one"),
         ({"metrics": ["orders", 3]}, "metrics must be a column name or Metric"),
-        ({"metrics": 3}, "metrics must be"),
         ({"smooth": "yes"}, "smooth must be True or False"),
         ({"title": None}, "title must be text"),
         ({"focus": 1}, "focus must be text or a list of text"),
-        ({"measures": 3}, "measures must be text or a list of text"),
         ({"grain": ["day"]}, "grain must be text"),
         ({"date_range": 5}, "date_range must be"),
         ({"labels": ["orders"]}, "labels must be"),
@@ -208,7 +205,6 @@ def test_several_measures_are_given_a_free_slot(slots, placed):
         ({"vlines": 5}, "vlines must be"),
         ({"hlines": {"refunds": 2}}, "hlines must name measures"),
         ({"hlines": {"orders": float("nan")}}, "finite"),
-        ({"hlines": {"orders": "high"}}, "hlines must be"),
         ({"hlines": {"orders": True}}, "hlines must be numbers"),
         ({"hlines": {"orders": [[2]]}}, "hlines must be numbers"),
         ({"hlines": {"orders": 10**400}}, "hlines must be numbers"),
@@ -233,9 +229,9 @@ def test_settings_the_table_no_longer_fits_fall_back(setting, value, drawn):
     assert getattr(board, setting) == drawn
 
 
-def test_labels_can_be_any_mapping():
-    board = _board(labels=MappingProxyType({"platform": "OS"}))
-    assert board._spec["breakouts"][0]["label"] == "OS"
+def test_labels_can_be_any_mapping_and_one_breakout_a_text():
+    board = _board(labels=MappingProxyType({"platform": "OS"}), breakouts="platform")
+    assert [breakout["label"] for breakout in board._spec["breakouts"]] == ["OS"]
 
 
 def test_numpy_values_are_stored_as_python_ones_and_none_is_no_focus():

@@ -217,8 +217,6 @@ A week or month is drawn if any of its days is in `date_range`.
 
 - **Unique counts cannot be summed.** Users counted per platform do not add up to total users, so do not pass them as a measure.
 - **Levels are wrong when summed over time.** Active subscribers at the end of each day do not add up to a week or a month. Use such a measure at the table's own grain.
-- **No subtotal rows** in the table.
-- **Currency is dollars.**
 - **Weeks start on Monday**, unless the table is weekly.
 - **Six colours.** Values are ordered by the first metric's first column, largest first. From the seventh on, lines are gray.
 - **A static HTML export cannot make new cuts.** Smoothing, focus, grain, scale and date range still work. A new breakout or measure leaves the charts dimmed. Other cells do not update either.

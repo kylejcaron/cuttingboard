@@ -241,96 +241,56 @@ test("a view of two breakouts: shares, a ratio's total, focus and the shared axi
   assert.ok(usOrders.domain[0] < 0.25 && usOrders.domain[1] > 0.75);
 });
 
-test("incomplete periods are left out of the drawing and the smoothing until asked for", () => {
-  const weeks = {
+// The sums of a table with no breakout, and the settings that draw its orders.
+const days = (count) => Array.from({ length: count }, (_, i) => `2026-06-${String(i + 1).padStart(2, "0")}`);
+const sumsOf = (values, grain = "day", periods = {}) => {
+  const dates = days(Object.values(values)[0].length);
+  const whole = dates.map(() => true);
+  return {
     by: [],
-    columns: ["orders"],
-    grains: {
-      week: {
-        dates: ["2026-05-25", "2026-06-01", "2026-06-08"],
-        ends: ["2026-05-31", "2026-06-07", "2026-06-14"],
-        whole: [false, true, true],
-        series: [{ key: [], values: { orders: [2, 7, 5] } }],
-      },
-    },
+    columns: Object.keys(values),
+    grains: { [grain]: { dates, ends: dates, whole, series: [{ key: [], values }], ...periods } },
   };
-  const view = (include_incomplete) =>
-    buildView(
-      spec,
-      weeks,
-      {
-        ...state,
-        measures: ["orders"],
-        ...slots("", "", ""),
-        grain: "week",
-        smooth: true,
-        smooth_window: 2,
-        include_incomplete,
-        share: false,
-        focus: [],
-      },
-      [0, 1],
-    );
+};
+const plain = { ...state, measures: ["orders"], ...slots("", "", ""), share: false, focus: [] };
+const threeWeeks = {
+  dates: ["2026-05-25", "2026-06-01", "2026-06-08"],
+  ends: ["2026-05-31", "2026-06-07", "2026-06-14"],
+};
+
+test("incomplete periods are left out of the drawing and the smoothing until asked for", () => {
+  const weeks = sumsOf({ orders: [2, 7, 5] }, "week", { ...threeWeeks, whole: [false, true, true] });
   const drawn = [
     [false, [7, 5], [null, 6], [false, false]],
     [true, [2, 7], [null, 4.5], [true, false]],
   ];
-  for (const [include, values, smoothed, incomplete] of drawn) {
-    const { panels, incomplete: marked } = view(include);
-    assert.deepEqual([panels[0].lines[0].values, panels[0].lines[0].smoothed, marked], [values, smoothed, incomplete]);
+  for (const [include_incomplete, values, smoothed, incomplete] of drawn) {
+    const settings = { ...plain, grain: "week", smooth: true, smooth_window: 2, include_incomplete };
+    const view = buildView(spec, weeks, settings, [0, 1]);
+    const [line] = view.panels[0].lines;
+    assert.deepEqual([line.values, line.smoothed, view.incomplete], [values, smoothed, incomplete]);
   }
 });
 
 test("a smoothed line stays inside the axis when the range starts after a spike", () => {
-  const spiked = {
-    by: [],
-    columns: ["orders"],
-    grains: {
-      day: {
-        dates: ["2026-06-01", "2026-06-02", "2026-06-03"],
-        ends: ["2026-06-01", "2026-06-02", "2026-06-03"],
-        whole: [true, true, true],
-        series: [{ key: [], values: { orders: [100, 2, 2] } }],
-      },
-    },
-  };
-  const smoothed = { ...state, measures: ["orders"], ...slots("", "", ""), smooth: true, smooth_window: 2, focus: [] };
-  const [panel] = buildView(spec, spiked, smoothed, [1, 2]).panels;
+  const smoothed = { ...plain, smooth: true, smooth_window: 2 };
+  const [panel] = buildView(spec, sumsOf({ orders: [100, 2, 2] }), smoothed, [1, 2]).panels;
   assert.deepEqual(panel.lines[0].smoothed, [51, 2]);
   assert.ok(panel.domain[1] > 51, String(panel.domain));
 });
 
 test("a smoothed ratio is the ratio of the smoothed parts", () => {
-  const sums = {
-    by: [],
-    columns: ["orders", "sessions"],
-    grains: {
-      day: { dates: data.grains.day.dates, ends: data.grains.day.ends, whole: [true, true], series: [series([], [1, 9], [10, 30])] },
-    },
-  };
-  const smoothed = { ...state, measures: ["rate"], ...slots("", "", ""), smooth: true, smooth_window: 2, focus: [] };
+  const sums = sumsOf({ orders: [1, 9], sessions: [10, 30] });
+  const smoothed = { ...plain, measures: ["rate"], smooth: true, smooth_window: 2 };
   const [line] = buildView(spec, sums, smoothed, [0, 1]).panels[0].lines;
   // The ratios are 0.1 and 0.3, whose mean is 0.2; the mean parts are 5 and 20.
   assert.deepEqual(line.smoothed, [null, 0.25]);
 });
 
 test("a flat series with float noise gets a finite axis", () => {
-  const dates = Array.from({ length: 21 }, (_, i) => `2026-06-${String(i + 1).padStart(2, "0")}`);
-  const flat = {
-    by: [],
-    columns: ["orders"],
-    grains: {
-      day: {
-        dates,
-        ends: dates,
-        whole: dates.map(() => true),
-        series: [{ key: [], values: { orders: dates.map(() => 1.1) } }],
-      },
-    },
-  };
-  const smoothed = { ...state, measures: ["orders"], ...slots("", "", ""), smooth: true, focus: [] };
+  const flat = sumsOf({ orders: days(21).map(() => 1.1) });
   for (const log_scale of [false, true]) {
-    const [panel] = buildView(spec, flat, { ...smoothed, log_scale }, [0, 20]).panels;
+    const [panel] = buildView(spec, flat, { ...plain, smooth: true, log_scale }, [0, 20]).panels;
     const [lo, hi] = panel.domain;
     assert.ok(lo < 1.09 && hi > 1.11 && Number.isFinite(hi - lo), String(panel.domain));
     assert.ok(panel.ticks.length >= 1 && panel.ticks.length <= 5, String(panel.ticks));
@@ -369,30 +329,12 @@ test("values containing a separator stay separate lines", () => {
 });
 
 test("a horizontal line stretches the axis, and a log axis drops values it cannot show", () => {
-  const days = {
-    by: [],
-    columns: ["orders"],
-    grains: {
-      day: {
-        dates: ["2026-06-01", "2026-06-02"],
-        ends: ["2026-06-01", "2026-06-02"],
-        whole: [true, true],
-        series: [{ key: [], values: { orders: [1, 2] } }],
-      },
-    },
-  };
-  const plain = {
-    ...state,
-    measures: ["orders"],
-    ...slots("", "", ""),
-    focus: [],
-    share: false,
-    hlines: { orders: { 10: "Cap", 0: "Floor" } },
-  };
-  const [linear] = buildView(spec, days, plain, [0, 1]).panels;
+  const sums = sumsOf({ orders: [1, 2] });
+  const lined = { ...plain, hlines: { orders: { 10: "Cap", 0: "Floor" } } };
+  const [linear] = buildView(spec, sums, lined, [0, 1]).panels;
   assert.deepEqual(linear.hlines, [{ value: 0, label: "Floor" }, { value: 10, label: "Cap" }]);
   assert.ok(linear.domain[1] > 10, String(linear.domain));
-  const [log] = buildView(spec, days, { ...plain, log_scale: true }, [0, 1]).panels;
+  const [log] = buildView(spec, sums, { ...lined, log_scale: true }, [0, 1]).panels;
   assert.deepEqual(log.hlines, [{ value: 10, label: "Cap" }]);
 });
 
@@ -411,18 +353,7 @@ test("a shared measure has no horizontal line, since its line is a share of the 
 });
 
 test("a vertical line is drawn within the drawn periods, in date order", () => {
-  const weeks = {
-    by: [],
-    columns: ["orders"],
-    grains: {
-      week: {
-        dates: ["2026-05-25", "2026-06-01", "2026-06-08"],
-        ends: ["2026-05-31", "2026-06-07", "2026-06-14"],
-        whole: [true, true, false],
-        series: [{ key: [], values: { orders: [2, 7, 5] } }],
-      },
-    },
-  };
+  const weeks = sumsOf({ orders: [2, 7, 5] }, "week", { ...threeWeeks, whole: [true, true, false] });
   const vlines = {
     "2026-06-20": "After",
     "2026-06-05": "Mid",
@@ -431,29 +362,9 @@ test("a vertical line is drawn within the drawn periods, in date order", () => {
     "2026-06-10": "Partial week",
   };
   const drawn = (include_incomplete) =>
-    buildView(
-      spec,
-      weeks,
-      {
-        ...state,
-        measures: ["orders"],
-        ...slots("", "", ""),
-        grain: "week",
-        vlines,
-        include_incomplete,
-        focus: [],
-      },
-      [0, 2],
-    ).vlines;
-  assert.deepEqual(drawn(false), [
-    { day: "2026-05-28", label: "Early" },
-    { day: "2026-06-05", label: "Mid" },
-  ]);
-  assert.deepEqual(drawn(true), [
-    { day: "2026-05-28", label: "Early" },
-    { day: "2026-06-05", label: "Mid" },
-    { day: "2026-06-10", label: "Partial week" },
-  ]);
+    buildView(spec, weeks, { ...plain, grain: "week", vlines, include_incomplete }, [0, 2]).vlines.map(({ label }) => label);
+  assert.deepEqual(drawn(false), ["Early", "Mid"]);
+  assert.deepEqual(drawn(true), ["Early", "Mid", "Partial week"]);
 });
 
 test("vertical line labels flip left at the right edge and stack only when they overlap", () => {

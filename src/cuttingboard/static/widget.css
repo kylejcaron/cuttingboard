@@ -104,7 +104,6 @@
 .cb-option-group { display: flex; min-width: 0; }
 .cb-option-group .cb-field-label { flex: none; width: 46px; margin: 0; line-height: 30px; }
 .cb-option-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; min-height: 30px; }
-.cb .cb-option-controls .cb-select { min-width: 0; }
 .cb .cb-check-label { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 13px; font-weight: 400; }
 
 .cb .cb-select,
@@ -120,7 +119,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-width: 110px;
   max-width: 100%;
   background: var(--cb-bg);
   text-align: left;
@@ -216,7 +214,6 @@
 .cb .cb-clear { border-color: transparent; text-decoration: underline; }
 
 .cb-swatch {
-  display: inline-block;
   width: 8px;
   height: 8px;
   border-radius: 50%;

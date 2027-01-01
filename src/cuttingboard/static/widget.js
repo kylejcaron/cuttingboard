@@ -49,7 +49,6 @@ const OPERATORS = {
 // The series of a metric's tree: a column name, a number, or `[operator, left, right]`.
 // `columns` maps each column name in the tree to its array.
 function evaluate(tree, columns) {
-  if (typeof tree === "string") return columns[tree];
   // The value of a node at date `i`; a missing part or a division by zero is a gap.
   const at = (node, i) => {
     if (typeof node === "number") return node;
@@ -328,9 +327,11 @@ function isReady(data, spec, state) {
   );
 }
 
-// Positions of the periods drawn: the complete ones, unless incomplete ones are asked for.
-function drawnIndex(grain, includeIncomplete) {
-  return grain.dates.map((_, i) => i).filter((i) => includeIncomplete || grain.whole[i]);
+// The periods drawn: the complete ones, unless incomplete ones are asked for. `pick` takes their
+// values out of a list with one for each period of the grain.
+function drawnPeriods(grain, includeIncomplete) {
+  const pick = (list) => list.filter((_, i) => includeIncomplete || grain.whole[i]);
+  return { pick, dates: pick(grain.dates), ends: pick(grain.ends) };
 }
 
 // Everything that is drawn: the layout, the series and the grid of panels. `data` must be ready.
@@ -338,16 +339,15 @@ function buildView(spec, data, state, [from, to]) {
   const layout = layoutOf(spec, state);
   const { slots, breakoutByName, placed, focus, measures } = layout;
   const grain = data.grains[state.grain];
-  const index = drawnIndex(grain, state.include_incomplete);
-  const dates = index.map((i) => grain.dates[i]);
+  const { pick, dates, ends } = drawnPeriods(grain, state.include_incomplete);
   // Smoothing and the other transforms run on the drawn periods; only then is it cut to the selection.
   const series = new Map(
     grain.series.map(({ key, values }) => [
       JSON.stringify(key),
-      Object.fromEntries(Object.entries(values).map(([name, ys]) => [name, index.map((i) => ys[i])])),
+      Object.fromEntries(Object.entries(values).map(([name, ys]) => [name, pick(ys)])),
     ]),
   );
-  const cut = (ys) => ys && ys.slice(from, to + 1);
+  const cut = (ys) => ys.slice(from, to + 1);
   const lineBreakout = breakoutByName.get(slots.lines);
 
   // Raw columns for a list of fixed breakout values (none, one or two); undefined if absent.
@@ -489,7 +489,7 @@ function buildView(spec, data, state, [from, to]) {
       }
     }
     if (lo > hi) return log ? [1, 10] : [0, 1];
-    if (includeZero && !log) {
+    if (includeZero) {
       lo = Math.min(lo, 0);
       hi = Math.max(hi, 0);
     }
@@ -518,18 +518,15 @@ function buildView(spec, data, state, [from, to]) {
   }
 
   // A vertical line is drawn within the drawn periods: from the first one's date to the last one's end.
-  const shownDates = cut(dates);
-  const shownEnds = cut(index.map((i) => grain.ends[i]));
   const vlines = Object.entries(state.vlines)
-    .filter(([day]) => day >= shownDates[0] && day <= shownEnds.at(-1))
+    .filter(([day]) => day >= dates[from] && day <= cut(ends).at(-1))
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([day, label]) => ({ day, label }));
 
   return {
     ...layout,
-    allDates: dates,
     dates: cut(dates),
-    incomplete: cut(index.map((i) => !grain.whole[i])),
+    incomplete: cut(pick(grain.whole.map((whole) => !whole))),
     sparkline: computed(measures[0], []).values,
     panels,
     vlines,
@@ -575,24 +572,19 @@ function timeTicks(first, last, xAt, dayWidth, grain) {
 // over it where neither side has room. Returns marks in input order.
 function placeLineLabels(marks, right) {
   const rows = [];
-  const placed = [];
-  for (let i = marks.length - 1; i >= 0; i--) {
-    const mark = marks[i];
-    if (!mark.label) continue;
+  const place = (mark) => {
+    if (!mark.label) return mark;
     const width = mark.label.length * 6.8;
     const fits = mark.x + 4 + width <= right;
     const flip = !fits && mark.x - 4 - width >= 0;
     const from = fits ? mark.x + 4 : flip ? mark.x - 4 - width : Math.max(0, right - width);
     const to = from + width;
     let row = rows.findIndex((held) => held.every(([a, b]) => to + 6 <= a || b + 6 <= from));
-    if (row < 0) {
-      row = rows.length;
-      rows.push([]);
-    }
+    if (row < 0) row = rows.push([]) - 1;
     rows[row].push([from, to]);
-    placed[i] = { ...mark, row, anchor: flip ? "end" : "start", textX: flip ? to : from };
-  }
-  return marks.map((mark, i) => placed[i] ?? mark);
+    return { ...mark, row, anchor: flip ? "end" : "start", textX: flip ? to : from };
+  };
+  return [...marks].reverse().map(place).reverse();
 }
 
 function drawPanel(panel, { times, grain, width, height, left, showX, noName, vlines, topRow, toggleFocus }) {
@@ -679,25 +671,14 @@ function drawPanel(panel, { times, grain, width, height, left, showX, noName, vl
     );
   }
 
-  // Reference labels go over the data, so they stay readable where a line crosses them.
-  for (const mark of marks) {
-    if (!mark.label) continue;
-    svg.append(
-      s(
-        "text",
-        { class: "cb-reflabel", x: mark.textX, y: -15 * mark.row - 7, "text-anchor": mark.anchor, "dominant-baseline": "central" },
-        mark.label,
-      ),
-    );
-  }
+  const refLabel = (x, y, anchor, text) =>
+    svg.append(s("text", { class: "cb-reflabel", x, y, "text-anchor": anchor, "dominant-baseline": "central" }, text));
+  for (const mark of marks) if (mark.label) refLabel(mark.textX, -15 * mark.row - 7, mark.anchor, mark.label);
   // A horizontal line's label sits just above it, or just below where the top of the plot would clip it.
   const hlineYs = deoverlap(hlines.map(({ value }) => (y(value) - 8 < top + 6 ? y(value) + 9 : y(value) - 8)), bottom);
-  hlines.forEach(({ value, label }, n) => {
-    const text = formatGiven(value, measure.shownFormat);
-    svg.append(
-      s("text", { class: "cb-reflabel", x: left + 4, y: hlineYs[n], "dominant-baseline": "central" }, label ? `${label} ${text}` : text),
-    );
-  });
+  hlines.forEach(({ value, label }, n) =>
+    refLabel(left + 4, hlineYs[n], "start", `${label} ${formatGiven(value, measure.shownFormat)}`.trim()),
+  );
 
   const ys = deoverlap(ends.map((end) => y(end.value)), bottom);
   ends.forEach(({ line, text }, n) => {
@@ -815,7 +796,6 @@ function render({ model, el }) {
     type: "button",
     "data-menu": name,
     "data-key": `pick:${name}`,
-    "aria-expanded": openMenu === name,
     onclick: () => toggleMenu(name),
   });
   const dropdown = (name, ...content) =>
@@ -1013,12 +993,9 @@ function render({ model, el }) {
   const measureRows = () => {
     const list = selected();
     const rows = [];
-    let captioned = false;
+    const firstPart = spec.measures.find((measure) => !measure.is_metric);
     for (const measure of spec.measures) {
-      if (!measure.is_metric && !captioned) {
-        captioned = true;
-        rows.push(h("hr"), h("div", { class: "cb-caption cb-muted" }, "Formula parts"));
-      }
+      if (measure === firstPart) rows.push(h("hr"), h("div", { class: "cb-caption cb-muted" }, "Formula parts"));
       const input = h("input", {
         type: "checkbox",
         "data-key": `measure:${measure.name}`,
@@ -1062,18 +1039,14 @@ function render({ model, el }) {
     if (slot !== "lines" && selected().length > 1) {
       rows.push(choice("Measures", current === "measures", pick("measures")));
     }
-    // With two breakouts in the other slots, only those already placed can come here.
+    // With two breakouts in the other slots, only those two can come here.
     const full = SLOTS.filter((other) => other !== slot && isBreakout(slots[other])).length >= 2;
-    let omitted = false;
     for (const { name, label } of spec.breakouts) {
-      if (full && !SLOTS.some((other) => slots[other] === name)) {
-        omitted = true;
-        continue;
-      }
       const elsewhere = SLOTS.find((other) => other !== slot && slots[other] === name);
+      if (full && !elsewhere) continue;
       rows.push(choice(label, current === name, pick(name), elsewhere && `in ${SLOT_NAMES[elsewhere]}`));
     }
-    if (omitted) rows.push(h("div", { class: "cb-caption cb-muted" }, "Two breakouts at most"));
+    if (full && spec.breakouts.length > 2) rows.push(h("div", { class: "cb-caption cb-muted" }, "Two breakouts at most"));
     return rows;
   };
 
@@ -1090,18 +1063,7 @@ function render({ model, el }) {
     });
   };
 
-  const menuRows = {
-    measures: measureRows,
-    smoothing: smoothingRows,
-    lines: () => slotRows("lines"),
-    rows: () => slotRows("rows"),
-    columns: () => slotRows("columns"),
-  };
-
-  const focusedKey = () => root.getRootNode().activeElement?.dataset?.key;
-  const restoreFocus = (key) => {
-    if (key) root.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
-  };
+  const menuRows = { measures: measureRows, smoothing: smoothingRows };
 
   const renderMenu = () => {
     // A menu whose button has disappeared closes with it.
@@ -1114,7 +1076,7 @@ function render({ model, el }) {
     if (!openMenu) return;
     // Re-rendering must keep the scroll position.
     const scroll = menu.scrollTop;
-    menu.replaceChildren(...menuRows[openMenu]());
+    menu.replaceChildren(...(menuRows[openMenu]?.() ?? slotRows(openMenu)));
     menu.scrollTop = scroll;
 
     const anchor = button.getBoundingClientRect();
@@ -1149,11 +1111,7 @@ function render({ model, el }) {
   let dragged = null; // [from, to] while dragging; the model is written on release
   let frame = 0;
 
-  const periods = () => {
-    const grain = model.get("_data").grains[model.get("grain")];
-    const index = drawnIndex(grain, model.get("include_incomplete"));
-    return { dates: index.map((i) => grain.dates[i]), ends: index.map((i) => grain.ends[i]) };
-  };
+  const periods = () => drawnPeriods(model.get("_data").grains[model.get("grain")], model.get("include_incomplete"));
   const currentRange = () => {
     if (dragged) return dragged;
     const { dates, ends } = periods();
@@ -1177,7 +1135,7 @@ function render({ model, el }) {
   for (const [node, kind] of [[startHandle, "start"], [endHandle, "end"], [band, "band"]]) {
     let origin = null;
     node.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || periods().dates.length < 2) return;
+      if (e.button !== 0) return;
       e.preventDefault();
       node.setPointerCapture(e.pointerId);
       origin = { x: e.clientX, range: currentRange() };
@@ -1197,9 +1155,8 @@ function render({ model, el }) {
       if (!dragged) return;
       cancelAnimationFrame(frame);
       frame = 0;
-      const result = dragged;
+      writeRange(dragged);
       dragged = null;
-      writeRange(result);
       schedule();
     };
     node.addEventListener("pointerup", release);
@@ -1207,7 +1164,7 @@ function render({ model, el }) {
     if (kind === "band") continue;
     node.addEventListener("keydown", (e) => {
       const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
-      if (!step || periods().dates.length < 2) return;
+      if (!step) return;
       e.preventDefault();
       writeRange(moveRange(kind, currentRange(), step));
     });
@@ -1223,14 +1180,12 @@ function render({ model, el }) {
     subtitle.hidden = !model.get("subtitle");
   };
 
-  const drawToggle = () => {
+  const drawSettings = (view) => {
     const open = model.get("show_settings");
     settingsToggle.textContent = open ? "Settings ⌃" : "Settings ⌄";
     settingsToggle.setAttribute("aria-expanded", open);
     settings.hidden = !open;
-  };
 
-  const drawSettings = (view) => {
     const { slots, measures } = view;
     measuresPick.firstChild.textContent = listLabel(measures);
     grainButtons.forEach((button, i) => button.setAttribute("aria-pressed", grains[i] === model.get("grain")));
@@ -1294,7 +1249,8 @@ function render({ model, el }) {
     legend.hidden = !coloured && !entries.length;
   };
 
-  const drawRange = ({ allDates: dates, sparkline: total }) => {
+  const drawRange = ({ sparkline: total }) => {
+    const { dates } = periods();
     range.hidden = dates.length < 2;
     if (range.hidden) return;
     const [from, to] = currentRange();
@@ -1348,7 +1304,7 @@ function render({ model, el }) {
   };
 
   const drawGrid = (view) => {
-    const { panels, columns } = view;
+    const { panels, columns, slots } = view;
     const rows = panels.length / columns;
     const height = rows > 1 ? 190 : columns > 1 ? 250 : 340;
     const available = grid.clientWidth || 800;
@@ -1382,7 +1338,6 @@ function render({ model, el }) {
       return [h("span", { style: `color: ${color}` }, value)];
     };
     // With rows and columns both in use, rows are named once, in a heading across the grid.
-    const { slots } = view;
     const rowHeads = Boolean(slots.rows && slots.columns);
     const panelTitle = ({ rowKey, columnKey }) => {
       if (slots.columns) return keyName(columnKey);
@@ -1434,8 +1389,7 @@ function render({ model, el }) {
     const state = Object.fromEntries(traits.map((name) => [name, model.get(name)]));
     // While the sums for a new cut are on their way, only the settings change; the rest is dimmed.
     const ready = isReady(data, spec, state);
-    const focusKey = focusedKey();
-    drawToggle();
+    const focusKey = root.getRootNode().activeElement?.dataset?.key;
     drawSettings(layoutOf(spec, state));
     if (ready) {
       const view = buildView(spec, data, state, currentRange());
@@ -1446,7 +1400,7 @@ function render({ model, el }) {
     }
     for (const node of [headtext, legend, grid, range]) node.classList.toggle("cb-waiting", !ready);
     renderMenu();
-    restoreFocus(focusKey);
+    if (focusKey) root.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
   };
 
   // One redraw per batch of trait changes.
