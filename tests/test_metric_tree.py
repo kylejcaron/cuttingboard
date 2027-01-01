@@ -322,6 +322,17 @@ def test_a_constant_gap_between_parts_and_total_keeps_its_unattributed_row():
     assert unattributed["contribution"] == pytest.approx(0)
 
 
+def test_the_default_range_is_not_read_back_as_a_chosen_one():
+    days = [date(2027, 1, 4) + timedelta(offset) for offset in range(56)]
+    table = pl.DataFrame({"date": days, "revenue": [float(day.day) for day in days]})
+    tree = MetricTree(table, metrics="revenue")
+    assert tree.date_range == ["2027-02-01", "2027-02-28"]
+    assert tree.to_html()
+    root = tree.contributions[0]
+    assert root["before"] == pytest.approx(sum(range(4, 32)))
+    assert root["after"] == pytest.approx(sum(range(1, 29)))
+
+
 def test_labels_and_headings():
     with pytest.warns(UserWarning, match="year"):
         tree = _main(path=PATH_IOS, compare="year")

@@ -691,6 +691,7 @@ class MetricTree(traitlets.HasTraits):
         )
         self.metric = name
         self.compare = compare
+        self._span = span
         self.date_range = [plan.after[0].isoformat(), plan.after[1].isoformat()]
         self.path = chosen_path
         self.title = title
@@ -703,7 +704,7 @@ class MetricTree(traitlets.HasTraits):
             **self._args,
             "metric": self.metric,
             "path": self.path,
-            "date_range": self.date_range,
+            "date_range": self._span,
             "compare": self.compare,
             "title": self.title,
             "subtitle": self.subtitle,
@@ -730,10 +731,12 @@ class MetricTree(traitlets.HasTraits):
     def _check_date_range(self, proposal: traitlets.Bunch) -> list[str]:
         if self._building:
             return proposal["value"]
+        span = list(proposal["value"])
         try:
-            _, after = _windows_or_raise(self._table, list(proposal["value"]), self.compare)
+            _, after = _windows_or_raise(self._table, span, self.compare)
         except ValueError as error:
             raise traitlets.TraitError(str(error)) from error
+        self._span = span
         return [after[0].isoformat(), after[1].isoformat()]
 
     @traitlets.validate("compare")
@@ -742,7 +745,7 @@ class MetricTree(traitlets.HasTraits):
             return proposal["value"]
         try:
             _check_compare(proposal["value"])
-            _windows_or_raise(self._table, self.date_range, proposal["value"])
+            _windows_or_raise(self._table, self._span, proposal["value"])
         except ValueError as error:
             raise traitlets.TraitError(str(error)) from error
         return proposal["value"]
@@ -753,7 +756,7 @@ class MetricTree(traitlets.HasTraits):
             settings = {
                 "metric": self.metric,
                 "path": proposal["value"],
-                "date_range": self.date_range,
+                "date_range": self._span,
                 "compare": self.compare,
             }
             try:
@@ -766,7 +769,7 @@ class MetricTree(traitlets.HasTraits):
         return {
             "metric": self.metric,
             "path": self.path,
-            "date_range": self.date_range,
+            "date_range": self._span,
             "compare": self.compare,
         }
 
