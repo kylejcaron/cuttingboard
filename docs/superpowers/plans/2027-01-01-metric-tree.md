@@ -14,9 +14,8 @@ holds the settings. A small script sends the reader's picks to Python, which red
 
 ## Scope ledger
 
-The spec's ledger holds. One row waits for the owner: "Unattributed", put to them with this plan. No task starts before
-that answer. If it is no, drop the `"parts"` kind, its test and its README paragraph. Every other row is
-owner decided or accepted, and the "Left out" table was accepted ("sure!"). This plan adds no capability.
+The spec's ledger holds: every row is owner decided or accepted, "Unattributed" included ("yes to unattributed"), and
+so is the "Left out" table ("sure!"). This plan adds no capability.
 
 Landscape and user path: see the spec's sections of those names.
 

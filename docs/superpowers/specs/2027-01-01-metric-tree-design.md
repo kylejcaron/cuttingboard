@@ -31,7 +31,7 @@ It succeeds when:
 | No red, green or "ns" labels | same; the owner also declined status colours for `CuttingBoard` ("lets not") | agent recommended, owner accepted |
 | Largest values shown, the rest as "Other" | same | agent recommended, owner accepted |
 | Contributions as data, for an agent to read | Asked whether an agent should be able to read them: "yes, great idea" | agent recommended, owner accepted |
-| "Unattributed", for parts that do not quite add up to a total column | Asked what the owner's tables hold: "idk whats typical? this is meant to be open source generalizeable" | agent's reading of that answer; to be confirmed with the plan |
+| "Unattributed", for parts that do not quite add up to a total column | Asked whether to include the card: "yes to unattributed" | agent recommended, owner accepted |
 
 ### Left out
 
