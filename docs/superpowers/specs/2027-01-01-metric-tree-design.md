@@ -157,7 +157,8 @@ over the sums of the matching rows, so a ratio is always a ratio of sums.
 - The earlier window may start before the table if it reaches into it and the days it misses fall on weekdays the
   table does not usually have rows on: a Monday-to-Friday table that starts on 3 August can compare September with August.
 - A range that runs past the last day of a daily table ends on that day, and reads back so. Otherwise half of June
-  against all of May would read as a fall.
+  against all of May would read as a fall. Days the table does not usually have rows on do not count: a Monday-to-Friday
+  table that ends on Friday 29 May 2026 still compares all of May with April.
 - Weekly and monthly tables use their own periods, whole.
 - The subtitle states both windows. Whole months can differ in length, which moves a sum by itself: a
   flat metric is 11% higher in March than in February. The subtitle then adds "(31 days against 28)".
