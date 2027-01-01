@@ -61,7 +61,9 @@ board.filters
 
 **What is refused:** a name that is no breakout; a dict with a key other than `exclude`; anything that is not a dict.
 
-**A value that is not in the table** gives a warning in the call, naming the values there are, and stays in the setting. It matches no rows. Raising would stop a daily notebook on the day an excluded test campaign has no rows. Dropping it would show every market under a filter for one. Assigning later gives no warning.
+**A value that is not in the table** stays in the setting and matches no rows. Raising would stop a daily notebook on the day an excluded test campaign has no rows. Dropping it would show every market under a filter for one.
+
+The call warns only when the filter on a breakout keeps none of its values, and names the values there are. So `["FR"]` warns in a table of US and UK, while `["US", "FR"]` and `{"exclude": "FR"}` do not. Assigning later gives no warning.
 
 ## The sums
 
@@ -117,7 +119,7 @@ In the measures menu, the line under a formula shows such a column by its label,
 | 2. Real numbers | 200 countries, all but one: 199 ticks | Exclude |
 | 2. Real numbers | 40 countries filtered to three small ones: three gray lines | Free colours are given out |
 | 2. Real numbers | Two breakouts of 30 values over three years take 1.35 s to sum, measured. Each tick sums again. | A filter makes it less, never more: rows are dropped before the sums |
-| 3. Routine noise | A filtered value has no rows after today's refresh | Warning, and "No rows match" if nothing is left |
+| 3. Routine noise | A filtered value has no rows after today's refresh | Silent while other values are left; a warning and "No rows match" if none is |
 | 3. Routine noise | A multiselect above the widget is empty | No filter |
 | 5. Recovery | A reader filters everything away | The chips stay and remove filters one by one |
 | 7. The usual way | SQL `NOT IN` drops nulls, which surprises people | `(missing)` is a value like any other |
