@@ -85,7 +85,7 @@ Cube.branch(columns: Sequence[str], where: Mapping[str, str], by: str | None)
 # _contribution.py
 def work_out(tree: Tree, values: Values) -> float | None          # same rules as `evaluate` in widget.js
 def windows(periods: list[Span], grain: str, span: Span | None, compare: str) -> tuple[Span, Span] | None
-    # (before, after). None when the earlier window starts before the table does.
+    # (before, after). None when the table has no room for the earlier window, or `span` overlaps no period.
 def group_kind(tree: Tree) -> Literal["sum", "ratio"] | None      # how a breakout splits the metric
 def driver_kind(parent: Tree, drivers: Sequence[Tree]) -> tuple[Literal["add", "multiply", "parts"], tuple[int, ...]] | None
 def driver_contributions(kind, signs, parent: tuple, drivers: list[tuple]) -> list[float | None]
@@ -168,12 +168,12 @@ assert cube.branch(["orders"], {"platform": "ios"}, "market") == {
   - `group_kind` and `driver_kind` compare values at three fixed sets of positive numbers, one per column, drawn from
     `random.Random(0)`, with `math.isclose(rel_tol=1e-9)`. `"ratio"`: rewrite the tree as one (top, bottom) pair, then both must add up.
   - `driver_kind` finds the signs by solving, not searching, so the number of drivers has no limit. With `n` drivers, take `n` sets of
-    numbers, and solve the `n` linear equations "parent = sum of sign × driver" by elimination. For multiplying, do the same with logarithms,
-    using only sets where the parent and every driver are above zero; no such set in 200 draws means they do not multiply.
+    numbers, and solve the `n` linear equations "parent = sum of sign × driver" by elimination. For multiplying, do the same with the
+    logarithms of their sizes, leaving out sets with a zero or a gap, and check the sign of the product too.
     Accept only if every solution is 1 or −1 and two more sets agree. Otherwise `"parts"` if the parent and all drivers are
     `"sum"`, else `None`. Add a row with ten columns that are parts of `revenue`, and one with ten columns subtracted in a formula.
   - `driver_contributions`: for `"parts"` the caller adds "Unattributed"; this function returns the drivers only.
-  - `windows`: for a daily table shift by days, or by months if the span is whole calendar months. For weekly and
+  - `windows`: for a daily table shift by days, or by months if the caller's span is whole calendar months. For weekly and
     monthly tables the span is every period it overlaps, shifted by whole periods; `"year"` is 364 days or 12 months.
 - [ ] **Step 7: Run and commit.** `uv run pytest tests/test_contribution.py tests/test_cube.py -q`, `make test-js`, `make lint`, `make typecheck`.
   Expected: pass. Commit "feat: work out how drivers and groups moved a metric".

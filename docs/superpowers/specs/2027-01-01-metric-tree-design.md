@@ -152,6 +152,10 @@ over the sums of the matching rows, so a ratio is always a ratio of sums.
   the same number of whole months before, so June is compared with May.
 - `"year"` is 364 days earlier, which keeps the weekdays in step. For whole calendar months it is the same
   months a year earlier.
+- The default range is always compared with the same number of days before it, even when it happens to be a whole
+  month, so it always fits the table.
+- The earlier window may start on days before the table if they are only weekdays the table does not use: a
+  Monday-to-Friday table that starts on 3 August can compare September with August.
 - Weekly and monthly tables use their own periods, whole.
 - The subtitle states both windows. Whole months can differ in length, which moves a sum by itself: a
   flat metric is 11% higher in March than in February. The subtitle then adds "(31 days against 28)".
