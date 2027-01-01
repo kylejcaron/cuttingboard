@@ -139,8 +139,9 @@ class Cube:
         The table's own periods, in order, each as its first and last day. A weekly
         table's period is its own date, first and last alike, and a monthly table's the
         month of its date, even where its periods are several months apart.
-    month_ends
-        Whether every date of the table is the last day of its month.
+    end_dated
+        Whether every date of the table is in the second half of its month, as a date
+        that names the end of a period is, also where it is the last weekday.
     """
 
     def __init__(
@@ -208,7 +209,7 @@ class Cube:
             (date.fromisoformat(start), date.fromisoformat(end)) for start, (end, _) in own.items()
         ]
         # Says which way a period of several months lies from its date.
-        self.month_ends = all((day + timedelta(1)).day == 1 for day in distinct)
+        self.end_dated = all(day.day > 15 for day in distinct)
 
         text = [
             nw.new_series(

@@ -345,6 +345,21 @@ _SECOND_QUARTER = ["2025-04-01", "2025-06-30"]
             id="dated at quarter ends",
         ),
         pytest.param(
+            [
+                date(2024, 3, 29),
+                date(2024, 6, 28),
+                date(2024, 9, 30),
+                date(2024, 12, 31),
+                date(2025, 3, 31),
+                date(2025, 6, 30),
+            ],
+            _SECOND_QUARTER,
+            ["2025-01-01", "2025-03-31"],
+            (50, 60),
+            ["2024-01-01", "2025-06-30"],
+            id="dated at last weekdays",
+        ),
+        pytest.param(
             [date(year, 12, 31) for year in range(2022, 2026)],
             ["2025-01-01", "2025-12-31"],
             ["2024-01-01", "2024-12-31"],

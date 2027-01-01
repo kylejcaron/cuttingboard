@@ -95,7 +95,7 @@ the table's own grain, once for the rows under each split of its path.
   days it is weekly and keeps its own dates. Such a table offers only its own grain, because weeks do
   not add up to months.
 - **A period of several months**, as in a quarterly table, is one month to the cube, which keeps only
-  whether every date is a month's last day. The metric tree widens it to all its months: those up to
+  whether every date is in the second half of its month. The metric tree widens it to all its months: those up to
   the date's own if so, else from it on. The dashboard's views end each at its month.
 - **Grains on offer** for a daily table are day, plus week and month where the table has two or more
   whole ones.

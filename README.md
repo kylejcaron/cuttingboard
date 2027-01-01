@@ -308,7 +308,7 @@ The two windows:
 - `"previous"` is the same number of days just before. A range of whole months is compared with the whole months before it, June with May, if the table holds them. The subtitle says so when their lengths differ.
 - `"year"` is 364 days earlier, so weekdays line up. Whole months are compared with the same months a year earlier.
 - A range that runs past the last day of a daily table ends on that day.
-- A weekly or monthly table uses its own weeks or months, whole. In a table with a date every few months, such as a quarterly one, each date stands for all of those months: the months that end at its date if every date is the last day of its month, else the months that start there. `"year"` needs the earlier window to be as many whole weeks or months of the table as the later one: a table dated every three weeks or every five years has none.
+- A weekly or monthly table uses its own weeks or months, whole. In a table with a date every few months, such as a quarterly one, each date stands for all of those months: the months that end with its month if every date is in the second half of a month, else the months that start with it. `"year"` needs the earlier window to be as many whole weeks or months of the table as the later one: a table dated every three weeks or every five years has none.
 
 A bad setting raises `ValueError`, and a bad assignment `traitlets.TraitError`, as [for the dashboard](#settings). The call warns and falls back in two cases: a `date_range` outside the table, or with no room for the window before it, becomes the default; `compare="year"` without data a year earlier becomes `"previous"`.
 

@@ -129,12 +129,13 @@ class _Node:
 def _periods(cube: Cube) -> list[Span]:
     """Give the table's periods in full: a quarter, say, covers its three months.
 
-    A table dated at month ends dates each period at its last month, any other at its first.
+    A table dated in the second half of its months dates each period at its last month, any
+    other at its first.
     """
     if cube.grains[0] != "month":
         return cube.periods
     step = _months_apart(cube.periods[0][0], cube.periods[1][0])
-    back, ahead = (step - 1, 0) if cube.month_ends else (0, step - 1)
+    back, ahead = (step - 1, 0) if cube.end_dated else (0, step - 1)
     return [
         (_months_earlier(period, back)[0], _months_earlier(period, -ahead)[1])
         for period in cube.periods
