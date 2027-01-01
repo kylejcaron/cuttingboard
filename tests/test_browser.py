@@ -175,4 +175,9 @@ def test_a_readers_split_reaches_python(page):
     start.fill("2026-06-24")
     expect(printed).to_contain_text("dates=['2026-06-24', '2026-06-30']")
     expect(reason).to_be_hidden()
+
+    # A pick that Python cuts back to what it already has still shows what was kept.
+    end = page.get_by_label("To")
+    end.fill("2026-07-05")  # past the last day
+    expect(end).to_have_value("2026-06-30")
     expect(page.locator(".cb-tree.cb-waiting")).to_have_count(0)

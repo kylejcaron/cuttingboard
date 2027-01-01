@@ -29,10 +29,11 @@ function render({ model, el }) {
   const tree = make("div", { className: "cb-tree" });
   el.append(controls, tree);
 
-  // Ids go on from the last one sent, so that an answer to it is not taken for the next one's.
-  let sent = model.get("_request")?.id ?? 0;
+  // The id of this view's last request. Each goes on from the last one any view of the widget
+  // sent, so that no answer is taken for another's and every request is a change.
+  let sent = 0;
   const send = (settings) => {
-    sent += 1;
+    sent = (model.get("_request")?.id ?? 0) + 1;
     tree.classList.add("cb-waiting");
     model.set("_request", { id: sent, settings });
     model.save_changes();
@@ -85,7 +86,7 @@ function render({ model, el }) {
     tree.classList.remove("cb-waiting");
     reason.textContent = answer.reason;
     reason.hidden = !answer.reason;
-    if (answer.reason) show(); // puts the controls back as they were
+    show(); // the controls read what Python kept, which may not be what was picked
   };
   model.on("change:_view", onView);
   model.on("change:_refusal", onAnswer);
